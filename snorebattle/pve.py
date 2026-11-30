@@ -8,6 +8,8 @@ from .core import Game,Command
 from .lab_modes import install_game
 from .replay import Recorder
 
+DIFFICULTIES={'beginner':'簡單','medium':'中等','expert':'困難'}
+
 
 class PlayerAchievements(Achievements):
     def __init__(self,path,human_role):
@@ -20,17 +22,26 @@ class PlayerAchievements(Achievements):
 
 class PvEMode(ComputerController):
     kind='pve'
-    def __init__(self,app,human_role):
+    def __init__(self,app,human_role,difficulty='medium'):
         if human_role not in (0,1):raise ValueError('請選擇有效角色')
-        name='loose_1' if human_role==0 else 'tight_0'
-        self.profile_path=app.root/'data/ai'/f'{name}.json'
-        self.profile=load_profile(self.profile_path)
+        if difficulty not in ('beginner','medium'):raise ValueError('困難難度尚未開放' if difficulty=='expert' else '未知難度')
+        self.difficulty=difficulty
+        if difficulty=='medium':
+            name='loose_1' if human_role==0 else 'tight_0'
+            self.profile_path=app.root/'data/ai'/f'{name}.json'
+            self.profile=load_profile(self.profile_path)
+        else:
+            self.profile_path=None
+            self.profile=dict(schema=1,name=f'beginner_{1-human_role}',role=1-human_role,kind='beginner')
         if self.profile['role']!=1-human_role:raise ValueError('電腦模型的角色不正確')
         game=Game(deepcopy(app.config),deepcopy(app.catalog),app.root/'saves')
         game.achievements=PlayerAchievements(app.root/'saves/achievements.json',human_role)
-        agent=Policy(self.profile,stable_seed(game.seed,1-human_role))
+        if difficulty=='beginner':
+            from .ai.beginner import BeginnerPolicy
+            agent=BeginnerPolicy(1-human_role,stable_seed(game.seed,1-human_role,'beginner'))
+        else:agent=Policy(self.profile,stable_seed(game.seed,1-human_role))
         super().__init__(app,human_role,agent,observe)
-        self.recorder=Recorder(game,dict(mode='pve',difficulty='medium',human_role=human_role,
+        self.recorder=Recorder(game,dict(mode='pve',difficulty=difficulty,human_role=human_role,
                                        profile=deepcopy(self.profile)))
         self.saved=False
         install_game(app,game)
@@ -57,9 +68,9 @@ class PvEMode(ComputerController):
 
     def banner(self):
         roles=('打呼者','打巴掌者')
-        self.app.text(f'單人模式 · 中等｜你：{roles[self.human_role]}｜電腦：{roles[1-self.human_role]}',42,95,14,(151,169,194))
+        self.app.text(f'單人模式 · {DIFFICULTIES[self.difficulty]}｜你：{roles[self.human_role]}｜電腦：{roles[1-self.human_role]}',42,95,14,(151,169,194))
 
 
-def start_pve(app,human_role):
-    mode=PvEMode(app,human_role)
+def start_pve(app,human_role,difficulty='medium'):
+    mode=PvEMode(app,human_role,difficulty)
     app.lab_mode=mode;app.camera_duration=650

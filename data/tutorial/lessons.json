@@ -436,27 +436,59 @@
       },
       "steps": [
         {
-          "kind": "info",
-          "title": "疊波和加倍不一樣",
-          "body": "夢中漣漪是在原本波型上加一個波；呼聲加倍則把當時整體波型放大。兩者都只影響未來。",
-          "emphasis": "漣漪：相加｜加倍：相乘",
-          "presentation": "story"
+          "kind": "showcase",
+          "presentation": "action_banner",
+          "duration_ms": 2400,
+          "title": "行動階段",
+          "hint": "輪到你了！這次來試試能改變波型的卡牌。"
         },
         {
           "kind": "command",
           "action": "to_cards",
-          "hint": "先進入出牌階段，試試疊加一個波。"
+          "hint": "先前往出牌階段，試試改變未來的波形。"
         },
         {
           "kind": "select",
           "card": "ripple",
-          "hint": "點選「夢中漣漪」，看紫色預覽如何改變曲線。",
+          "hint": "點選「夢中漣漪」，看看它的預覽波形。",
           "quiz": false
+        },
+        {
+          "kind": "showcase",
+          "presentation": "preview_hold",
+          "duration_ms": 1000,
+          "hint": "看看原本的波形與紫色預覽……"
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "把另一個波，疊到原本的波上！",
+          "hint": "「夢中漣漪」會在原波形上疊加另一個波。先不急著出牌，看看這會讓接下來的落點發生什麼變化。",
+          "footer": ""
+        },
+        {
+          "kind": "observe",
+          "focus": "wave_opponent",
+          "title": "先看看打巴掌者的下一次落點",
+          "hint": "同一個時間位置，原波形與預覽波形的高度不同了！打巴掌者接下來會落到新的高度。"
+        },
+        {
+          "kind": "observe",
+          "focus": "wave_self",
+          "title": "那打呼者的下一次落點呢？",
+          "hint": "你的下次落點也改變了！出牌改變波形，會一起影響雙方之後的落點高度。"
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "大家後續的落點，都會改變呢！",
+          "hint": "先出這張牌，實際看看疊加後的波形與落點吧。",
+          "footer": ""
         },
         {
           "kind": "command",
           "action": "play",
-          "hint": "比較預覽後，按「出牌並補滿」。",
+          "hint": "按「出牌並補滿」，把夢中漣漪真正疊加到波形上。",
           "card": "ripple"
         },
         {
@@ -469,27 +501,49 @@
               "action": "skip"
             }
           ],
-          "hint": "對手固定略過，讓你觀察剛才疊加的波型。"
+          "hint": "先讓對手行動……接著回來看看波形的變化。"
         },
         {
           "kind": "observe",
-          "hint": "目前曲線已經包含漣漪。接著再把整體波型放大。"
+          "presentation": "role_intro",
+          "title": "除了疊加新的波，還有別的方法嗎？",
+          "hint": "又輪到你了！改變波形不只有疊加，這次試試直接放大振幅。",
+          "footer": ""
         },
         {
           "kind": "command",
           "action": "to_cards",
-          "hint": "進入出牌階段。"
+          "hint": "前往出牌階段，準備試試放大波形。"
         },
         {
           "kind": "select",
           "card": "swell",
-          "hint": "點選「呼聲加倍」。比較原波型與預覽線：放大的是目前的整體波型。",
+          "hint": "點選「呼聲加倍」，看看放大振幅後的紫色預覽。",
           "quiz": false
+        },
+        {
+          "kind": "showcase",
+          "presentation": "preview_hold",
+          "duration_ms": 1000,
+          "hint": "先看看放大後的預覽……"
+        },
+        {
+          "kind": "observe",
+          "focus": "wave_expiry",
+          "title": "咦，這裡怎麼突然變化得這麼劇烈？",
+          "hint": "原來「呼聲加倍」只持續 6 秒！到效果結束附近，放大的波形就會逐漸回到原本的高度。"
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "效果會持續多久，也要看仔細！",
+          "hint": "不同波型牌的效果與持續時間都不同。出牌前先看預覽，謹慎評估各種效果，才能疊加出自己想要的波形呢！",
+          "footer": ""
         },
         {
           "kind": "command",
           "action": "play",
-          "hint": "比較預覽後，按「出牌並補滿」。",
+          "hint": "按「出牌並補滿」，實際看看這次放大的效果。",
           "card": "swell"
         },
         {
@@ -502,11 +556,15 @@
               "action": "skip"
             }
           ],
-          "hint": "對手正在按照固定劇本操作，請觀察它的出牌與換人。"
+          "hint": "先讓對手行動……接著回來看看波形的變化。"
         },
         {
           "kind": "finish",
-          "hint": "漣漪先加進去，之後的加倍會一起放大它。波型效果會依出牌順序計算。"
+          "presentation": "role_intro",
+          "title": "還有許多不同種類的波型牌！",
+          "hint": "在實際對戰中多試試吧！透過疊加、放大與其他效果，創造自己想要的波形。",
+          "footer": "記得一起考慮雙方落點，以及效果持續的時間。",
+          "next_label": "完成教學"
         }
       ],
       "summary": "夢中漣漪、呼聲加倍"

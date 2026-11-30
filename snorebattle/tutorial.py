@@ -81,7 +81,7 @@ class Tutorial:
         self.enter_step()
 
     def hidden_opponent(self):
-        return bool(self.lesson and self.lesson['id'] in ('snorer','slapper') and self.app.game.active!=self.role)
+        return bool(self.lesson and self.lesson['id'] in ('snorer','slapper','cards_wave') and self.app.game.active!=self.role)
 
     def banner_active(self):
         return bool(self.phase_banner and pygame.time.get_ticks()<self.phase_banner['start']+self.phase_banner['duration_ms'])
@@ -151,21 +151,21 @@ class Tutorial:
 
     def after_command(self,actor,action,uid):
         now=pygame.time.get_ticks();game=self.app.game
-        if action in ('score','slap') and not (self.lesson['id'] in ('snorer','slapper') and actor!=self.role):
+        if action in ('score','slap') and not (self.lesson['id'] in ('snorer','slapper','cards_wave') and actor!=self.role):
             kind='snore_scored' if action=='score' else 'slapped'
             event=next(e for e in reversed(game.events) if e['type']==kind)
             self.animation=dict(kind='score',text=f'+{event["points"]} 分',start=now)
             self.block_until=now+650
-        elif action=='play' and not (self.lesson['id'] in ('snorer','slapper') and actor!=self.role):
+        elif action=='play' and not (self.lesson['id'] in ('snorer','slapper','cards_wave') and actor!=self.role):
             event=next(e for e in reversed(game.events) if e['type']=='card_played' and e['card_uid']==uid)
             self.animation=dict(kind='card',text=game.catalog[event['card_id']]['name'],start=now)
             self.block_until=now+750
-        if action=='play' and self.lesson['id'] in ('snorer','slapper') and actor!=self.role:self.animation=None
+        if action=='play' and self.lesson['id'] in ('snorer','slapper','cards_wave') and actor!=self.role:self.animation=None
         if action=='slap' and not self.applying:
             self.pending_step_until=now+3500
             return
         if not self.applying:self.advance()
-        if self.lesson['id'] in ('snorer','slapper') and game.active==self.role and (action=='to_cards' or actor!=self.role):
+        if self.lesson['id'] in ('snorer','slapper','cards_wave') and game.active==self.role and (action=='to_cards' or actor!=self.role):
             title='出牌階段' if game.phase=='cards' else '行動階段'
             hint='換你出牌了。試著替下一次落點創造機會吧！' if game.phase=='cards' else ('輪到你了！看看這次落點，能不能打巴掌？' if self.role==1 else '又輪到你了！看看這次的落點，能不能取得分數？')
             self.phase_banner=dict(title=title,hint=hint,start=now+650 if self.app.camera_moving() else now,duration_ms=2400)
@@ -294,7 +294,8 @@ class Tutorial:
             return
         spotlight=bool(step.get('focus'))
         presentation=step.get('presentation')
-        if spotlight:self.draw_spotlight(a.canvas.copy())
+        if step.get('focus','').startswith('wave_'):self.draw_wave_comparison()
+        elif spotlight:self.draw_spotlight(a.canvas.copy())
         elif presentation=='role_intro':self.draw_role_intro()
         elif presentation=='action_banner':self.draw_phase_banner()
         elif presentation in ('locate_score','locate_slap'):self.draw_score_location()
@@ -371,6 +372,59 @@ class Tutorial:
         a.text(self.current['title'],305,467,26,GOLD)
         a.wrap(self.current['hint'],305,508,710,20,TEXT,line_height=28,max_lines=2)
         self.draw_arrow((278,500),(205 if self.role==0 else 270,499))
+
+    def wave_comparison(self):
+        g=self.app.game;focus=self.current['focus']
+        card=next(c for c in g.players[g.active].hand if c.uid==self.app.selected)
+        preview=self.app.selected_wave_preview()
+        if focus=='wave_expiry':
+            duration=next(e['duration'] for e in g.catalog[card.definition]['effects'] if 'duration' in e)
+            x=g.x+duration
+        else:
+            interval=g.stat('interval',g.active)
+            x=g.x+interval if focus=='wave_opponent' else g.x+interval+g.stat('interval',1-g.active)
+        return x,g.wave.value(x),preview.value(x),preview
+
+    def draw_wave_comparison(self):
+        a=self.app;g=a.game;step=self.current
+        x,old,new,preview=self.wave_comparison()
+        elapsed=max(0,pygame.time.get_ticks()-self.focus_started)
+        t=min(1,elapsed/650);ease=t*t*(3-2*t)
+        # 由完整未來範圍收近至同一時間位置，不改真實對局與鏡頭座標。
+        span=10-4*ease;left=x-span/2
+        rect=pygame.Rect(140,150,1000,390)
+        shade=pygame.Surface((1280,840),pygame.SRCALPHA);shade.fill((0,0,0,185));a.canvas.blit(shade,(0,0))
+        a.panel(rect,PANEL)
+        samples=[]
+        for px in range(rect.left,rect.right+1,2):
+            at=left+(px-rect.left)*span/rect.width
+            if at>=0:samples.append((px,at,g.wave.value(at),preview.value(at)))
+        scale=145/max([50]+[abs(v) for row in samples for v in row[2:]])
+        cy=rect.centery
+        pygame.draw.line(a.canvas,MUTED,(rect.left,cy),(rect.right,cy),1)
+        colors=(CYAN,(220,159,255))
+        for col,color in enumerate(colors,2):
+            points=[(px,cy-row[col]*scale) for row in samples for px in [row[0]]]
+            if len(points)>1:pygame.draw.lines(a.canvas,color,False,points,3)
+        mx=round(rect.centerx)
+        pygame.draw.line(a.canvas,GOLD,(mx,rect.top+45),(mx,rect.bottom-10),1)
+        if step['focus']=='wave_expiry':
+            a.text(f'效果結束位置 x={x:g}',rect.left+20,rect.top+15,24,GOLD)
+            a.text('目前波形',rect.left+20,rect.bottom-35,20,CYAN)
+            a.text('選牌後的預覽',rect.left+175,rect.bottom-35,20,colors[1])
+        else:
+            py_old=round(cy-old*scale);py_new=round(cy-new*scale)
+            pygame.draw.circle(a.canvas,CYAN,(mx,py_old),10,3)
+            pygame.draw.circle(a.canvas,colors[1],(mx,py_new),8)
+            if abs(py_new-py_old)>20:self.draw_arrow((mx+18,py_old),(mx+18,py_new))
+            a.text(f'同一個落點時間 x={x:g}',rect.left+20,rect.top+15,24,GOLD)
+            a.text(f'原落點 {old:+.1f}',rect.left+20,rect.bottom-35,22,CYAN)
+            a.text(f'新落點 {new:+.1f}',rect.left+300,rect.bottom-35,22,colors[1])
+        pygame.draw.rect(a.canvas,GOLD,rect,3,border_radius=12)
+        a.panel((65,575,915,170),PANEL)
+        a.text(step['title'],90,592,29,GOLD)
+        a.wrap(step['hint'],90,640,860,22,TEXT,line_height=30,max_lines=3)
+        a.draw_character(1175,660,True,awake=True)
 
     def draw_spotlight(self,background):
         """只放大正式畫面截圖，不改遊戲座標、落點或操作範圍。"""

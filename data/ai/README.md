@@ -6,3 +6,9 @@
 這兩個檔案與 `snorebattle/ai/policy.py`、`environment.py` 於2026-11-25由目前snorebot複製封存。`manifest.json`保存雜湊以供核對。遊戲僅讀取專案內附檔案，不讀外部best模型，訓練更新不會自動改變正式難度。
 
 正式PvE和開發測試共用回合控制，但成就／存檔規則分開：正式PvE記錄玩家自己的成就及本機回放；開發試打與回放不解鎖成就。進階模型日後可另外新增，不覆寫這組中等難度。
+
+## 簡單與困難位置
+
+簡單使用snorebattle/ai/beginner.py的BeginnerPolicy，兩角色各依遮罩後的observation選合法操作，不讀取對手手牌或牌堆、不作弊調整數值；以基本得分、一般高點出手與帶權重隨機出牌為主，不規劃養波／壓制組合。使用對局種子產生可重現的決策，回放metadata記錄difficulty=beginner，成就與正式PvE一致。
+
+單人畫面預留簡單／中等／困難三個難度位置；困難顯示尚未開放並停用，後端也拒絕啟動。PvEMode以difficulty選擇策略，未來加入困難時可沿此入口接進階模型。再玩一場保留本場難度；原loose_1與tight_0及其manifest不修改。簡單Bot實際難度仍需真人試玩調整，並非保證玩家獲勝。

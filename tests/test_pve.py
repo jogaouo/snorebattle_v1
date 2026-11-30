@@ -141,3 +141,53 @@ class PvETests(unittest.TestCase):
         self.app.start_pve(0)
         self.assertEqual(self.app.scene,'singleplayer');self.assertIsNone(self.app.lab_mode)
         self.assertTrue(self.app.message.startswith('無法開始單人模式'))
+
+    def test_beginner_both_roles_finish_replay_and_restart_at_same_difficulty(self):
+        from snorebattle.ai.beginner import BeginnerPolicy
+        self.app.config.update(duration=12,seed=19)
+        for card in self.app.catalog.values():
+            if any(e['kind']=='duration' for e in card['effects']):card['copies']=0
+        for role in (0,1):
+            self.app.start_pve(role,'beginner');mode=self.app.lab_mode;self.app.camera_duration=0
+            self.assertIsInstance(mode.agent,BeginnerPolicy)
+            self.assertEqual(mode.difficulty,'beginner')
+            human=Policy(profile(role,'heuristic'),43)
+            for _ in range(400):
+                self.now+=1000
+                if self.app.game.phase=='ended':break
+                if mode.is_bot_turn():mode.tick()
+                else:
+                    o=observe(self.app.game);action,uid=human.choose(o)
+                    self.app.selected=uid;self.app.command(action)
+                self.assertFalse(mode.message,mode.message)
+            self.assertEqual(self.app.game.phase,'ended')
+            replay=Replay(self.root/'saves/replays'/f'{self.app.game.id}.json')
+            self.assertEqual(replay.data['metadata']['difficulty'],'beginner')
+            while replay.step():pass
+            self.assertEqual(state_digest(replay.game),state_digest(self.app.game))
+            self.app.restart_match()
+            self.assertEqual(self.app.lab_mode.difficulty,'beginner')
+
+    def test_difficulty_layout_selects_beginner_and_reserves_expert(self):
+        self.app.request_start_game()
+        labels=[]
+        with patch.object(self.app,'button',side_effect=lambda label,*args,**kwargs:labels.append((label,kwargs))):self.app.render()
+        self.assertEqual([label for label,_ in labels[:3]],['簡單','中等','困難 · 尚未開放'])
+        self.assertFalse(labels[2][1]['enabled'])
+        self.app.set_pve_difficulty('beginner');self.assertEqual(self.app.pve_difficulty,'beginner')
+        self.app.set_pve_difficulty('expert');self.assertEqual(self.app.pve_difficulty,'beginner')
+        self.app.request_pve(1);self.assertEqual(self.app.lab_mode.difficulty,'beginner')
+        self.app.start_pve(0,'expert')
+        self.assertIsNone(self.app.lab_mode);self.assertEqual(self.app.scene,'singleplayer')
+        self.assertIn('尚未開放',self.app.message)
+
+    def test_beginner_is_deterministic_and_does_not_change_observation(self):
+        from snorebattle.ai.beginner import BeginnerPolicy
+        self.app.start_pve(1,'beginner')
+        self.app.game.to_cards()
+        o=observe(self.app.game);before=deepcopy(o)
+        a=BeginnerPolicy(0,123);b=BeginnerPolicy(0,123)
+        first=[a.choose(o) for _ in range(20)]
+        self.assertEqual(first,[b.choose(o) for _ in range(20)])
+        self.assertTrue(all(action in o['legal'] for action in first))
+        self.assertEqual(o,before)

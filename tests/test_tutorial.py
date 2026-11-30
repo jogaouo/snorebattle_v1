@@ -217,6 +217,33 @@ class TutorialTests(unittest.TestCase):
         self.drive()
         self.assertEqual(t.current['kind'],'finish')
 
+    def test_wave_lesson_previews_both_players_and_expiration_before_play(self):
+        t=self.app.tutorial;t.start_lesson('cards_wave');g=self.app.game
+        self.assertEqual(t.current['presentation'],'action_banner')
+        self.drive(lambda step:step.get('focus')=='wave_opponent')
+        before=state_digest(g)
+        x,old,new,preview=t.wave_comparison()
+        self.assertEqual(x,1.5);self.assertNotAlmostEqual(old,new)
+        self.assertFalse(any(e['type']=='card_played' for e in g.events))
+        self.assertEqual(state_digest(g),before)
+        self.drive(lambda step:step.get('focus')=='wave_self')
+        x,old,new,preview=t.wave_comparison()
+        self.assertEqual(x,3);self.assertNotAlmostEqual(old,new)
+        self.assertEqual(state_digest(g),before)
+        self.drive(lambda step:step.get('focus')=='wave_expiry')
+        self.assertEqual(t.phase_banner['title'],'出牌階段')
+        x,old,new,preview=t.wave_comparison()
+        self.assertEqual(x,g.x+6)
+        self.assertAlmostEqual(old,new)
+        self.assertNotAlmostEqual(preview.value(x-1),g.wave.value(x-1))
+        self.assertEqual([e['card_id'] for e in g.events if e['type']=='card_played'],['ripple'])
+        before=state_digest(g);self.app.command('play');self.assertEqual(state_digest(g),before)
+        self.drive()
+        self.assertEqual([e['card_id'] for e in g.events if e['type']=='card_played'],['ripple','swell'])
+        self.assertEqual(t.current['presentation'],'role_intro')
+        self.assertNotIn('cards_wave',t.completed)
+        t.complete();self.assertEqual(t.page,'cards');self.assertIn('cards_wave',t.completed)
+
     def test_script_hands_draws_and_opponent_actions_are_deterministic(self):
         for id,lesson in self.app.tutorial.lessons.items():
             with self.subTest(lesson=id):
