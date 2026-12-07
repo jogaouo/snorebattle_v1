@@ -3,6 +3,7 @@ from copy import deepcopy
 import hashlib
 import json
 import math
+import random
 from pathlib import Path
 from snorebattle.core import load_data
 
@@ -23,6 +24,13 @@ def stable_seed(*parts):
 def observe(g):
     p=g.players[g.active]
     blind=bool(g.stat('blackout',g.active))
+    y=g.y
+    noise_range=max(1,g.config['amplitude']*.4)
+    def noisy_estimate(value,label):
+        rng=random.Random(stable_seed(g.seed,g.revision,g.active,'blackout',label))
+        return value+rng.uniform(-noise_range,noise_range)
+    if blind:
+        y=noisy_estimate(g.y,'current')
     legal=[]
     if g.phase=='action':
         legal.append(('to_cards',None))
@@ -37,15 +45,22 @@ def observe(g):
             legal.append(('discard',card.uid))
             if 'tool' not in definition or p.tool is None: legal.append(('play',card.uid))
     hand=[dict(uid=c.uid,id=c.definition,definition=deepcopy(g.catalog[c.definition])) for c in p.hand]
-    # 與 GUI 相同，不能看穿預覽範圍或關燈。
+    # 關燈時只提供帶有可重現雜訊的落點估計，不揭露完整波形。
     end=min(g.stat('duration'),g.x+g.stat('preview',g.active))
     xs=[] if blind else [g.x+(end-g.x)*i/10 for i in range(1,11)]
     future=[(x,g.wave.value(x)) for x in xs]
-    # 只評估 GUI 可見範圍內的兩個假設落點；對手出牌改變波形仍屬未知。
+    # 只評估 GUI 可見範圍內的假設落點；關燈時數值會受到摸黑誤差干擾。
     def landing_values(wave):
-        return {who:wave.value(x) if not blind and x<=end+1e-9 else None
-                for who,x in (('opponent',g.x+g.stat('interval',g.active)),
-                              ('self',g.x+2*g.stat('interval',g.active)))}
+        result={}
+        for who,x in (('opponent',g.x+g.stat('interval',g.active)),
+                      ('self',g.x+2*g.stat('interval',g.active))):
+            if x>end+1e-9:
+                result[who]=None
+            elif blind:
+                result[who]=noisy_estimate(wave.value(x),('landing',who))
+            else:
+                result[who]=wave.value(x)
+        return result
     landings=landing_values(g.wave)
     landing_previews={}
     previews={}
@@ -65,7 +80,7 @@ def observe(g):
         x=g.x+interval
         # 結束後沒有對手落點；其餘遵守目前可見範圍，不偷看新落點。
         tempo_previews[card.definition]=(0.0 if x>duration+1e-9 else g.wave.value(x) if not blind and x<=end+1e-9 else None)
-    return dict(role=g.active,phase=g.phase,x=g.x,y=None if blind else g.y,
+    return dict(role=g.active,phase=g.phase,x=g.x,y=y,
                 blind=blind,legal=legal,hand=hand,future=future,previews=previews,tempo_previews=tempo_previews,
                 preview_length=g.stat('preview',g.active),landings=landings,landing_previews=landing_previews,
                 scores=[q.score for q in g.players],opponent_hand_count=len(g.players[1-g.active].hand),
