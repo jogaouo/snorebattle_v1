@@ -11,14 +11,13 @@ class BeginnerPolicy:
         if not legal:raise ValueError('目前沒有可用操作')
         if o['phase']=='action':
             if ('score',None) in legal:
-                action=('bonus_draw',None) if self.rng.random()<.15 else ('score',None)
+                exchanges=[a for a in legal if a[0]=='action_exchange']
+                action=self.rng.choice(exchanges) if exchanges and self.rng.random()<.15 else ('score',None)
             elif ('slap',None) in legal:
                 # 一般高點就願意出手，不追求數百分的收割或多回合養波。
                 visible_high=o['y'] is not None and o['y']>=o['threshold']*.8
                 near_end=o['duration']-o['x']<=o['interval']*4
                 action=('slap',None) if visible_high or near_end or self.rng.random()<.5 else ('to_cards',None)
-            elif ('use_tool',None) in legal and self.rng.random()<.6:
-                action=('use_tool',None)
             else:action=('to_cards',None)
             self.last_reason='簡單：簡單得分或準備出牌'
             return action

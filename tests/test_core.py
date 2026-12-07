@@ -1,6 +1,6 @@
 import unittest
 from pathlib import Path
-from snorebattle.core import Game,Command,RuleError,Tool,load_data
+from snorebattle.core import Game,Command,RuleError,load_data
 from snorebattle.effects import Effect
 from snorebattle.wave import Wave
 from snorebattle.achievements import Achievements
@@ -27,7 +27,6 @@ class CoreTests(unittest.TestCase):
 
     def assert_conservation(self,g):
         cards=g.draw_pile+g.discard+[c for p in g.players for c in p.hand]
-        cards += [p.tool.card for p in g.players if p.tool]
         self.assertEqual(len(cards),g.card_count)
         self.assertEqual(len(set(c.uid for c in cards)),g.card_count)
 
@@ -61,10 +60,34 @@ class CoreTests(unittest.TestCase):
 
     def test_over_limit_draw_and_exchange(self):
         g=self.game(); g.y=50
-        self.do(g,'bonus_draw'); self.assertEqual(len(g.players[0].hand),4)
+        self.do(g,'action_exchange',g.players[0].hand[0].uid); self.assertEqual(len(g.players[0].hand),4)
         self.do(g,'to_cards'); self.do(g,'discard',g.players[0].hand[0].uid)
         self.assertEqual(len(g.players[0].hand),5)
         self.assertEqual((g.active,g.phase),(1,'action'))
+        self.assert_conservation(g)
+
+    def test_action_exchange_requires_selection_and_replaces_score_without_ending_turn(self):
+        from snorebattle.replay import state_digest
+        g=self.game();g.y=50;before=state_digest(g)
+        for uid in (None,g.players[1].hand[0].uid):
+            with self.assertRaises(RuleError):self.do(g,'action_exchange',uid)
+            self.assertEqual(state_digest(g),before)
+        card=g.players[0].hand[0];g.players[0].blocked_names=[g.catalog[card.definition]['name']]
+        before=state_digest(g)
+        with self.assertRaises(RuleError):self.do(g,'action_exchange',card.uid)
+        self.assertEqual(state_digest(g),before)
+        g.players[0].blocked_names=[];score=g.players[0].score
+        self.do(g,'action_exchange',card.uid)
+        self.assertEqual((g.active,g.phase,g.x),(0,'action',0))
+        self.assertEqual(g.players[0].score,score)
+        self.assertEqual(len(g.players[0].hand),4)
+        self.assertIn(card,g.discard)
+        for action,uid in (('score',None),('action_exchange',g.players[0].hand[0].uid)):
+            before=state_digest(g)
+            with self.assertRaises(RuleError):self.do(g,action,uid)
+            self.assertEqual(state_digest(g),before)
+        self.do(g,'to_cards');self.do(g,'play',g.players[0].hand[0].uid)
+        self.assertEqual(g.active,1)
         self.assert_conservation(g)
 
     def test_over_limit_play_does_not_refill(self):
@@ -78,7 +101,7 @@ class CoreTests(unittest.TestCase):
             g=self.game(); g.y=y
             self.do(g,'score')
             self.assertEqual(g.players[0].score,11)
-            with self.assertRaises(RuleError): self.do(g,'bonus_draw')
+            with self.assertRaises(RuleError): self.do(g,'action_exchange')
 
     def test_fifo_after_fade_and_middle_expiration(self):
         add=Effect('sin_add',0,4,None,dict(amplitude=10,period=4))
@@ -125,20 +148,19 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(g.config['amplitude'],50)
             self.assertAlmostEqual(g.wave.value(1e-7),Wave(50,12).value(1e-7),places=7)
 
-    def test_tool_waits_until_own_next_turn(self):
-        g=self.game(); card=self.give(g,'tool')
-        self.do(g,'to_cards'); self.do(g,'play',card.uid)
-        self.assertFalse(g.tool_ready())
-        self.skip_turn(g)
-        self.assertTrue(g.tool_ready())
-        g.y=80; self.do(g,'score'); self.do(g,'use_tool')
-        self.assertEqual(g.y,30)
-        self.assertEqual(g.players[0].tool.remaining,1)
-        with self.assertRaises(RuleError): self.do(g,'use_tool')
+
+    def test_removed_equipment_commands_rejected_and_deck_has_only_normal_cards(self):
+        from snorebattle.replay import state_digest
+        g=self.game();before=state_digest(g)
+        self.assertNotIn('tool',g.catalog)
+        self.assertTrue(all(c['category'] in ('波形','功能','特殊') for c in g.catalog.values()))
+        self.assertFalse(hasattr(g.players[0],'tool'))
+        for action in ('use_tool','discard_tool'):
+            with self.assertRaises(RuleError):self.do(g,action)
+            self.assertEqual(state_digest(g),before)
 
     def test_slap_clears_and_automatically_advances_from_current_time(self):
-        g=self.game(); card=self.give(g,'tool'); g.players[0].hand.remove(card)
-        g.players[0].tool=Tool(card,0,2)
+        g=self.game()
         g.x=9; g.active=1; g.phase='action'; g.y=100
         for spec in [dict(kind='interval',amount=2),dict(kind='hand_limit',amount=2,target='self'),
                      dict(kind='scale',factor=2),dict(kind='duration',amount=6)]:
@@ -146,8 +168,7 @@ class CoreTests(unittest.TestCase):
         g.wave.publish(g.x,g.effects)
         self.do(g,'slap')
         self.assertEqual((g.active,g.phase,g.x,g.slaps_left),(0,'action',10.5,2))
-        self.assertFalse(g.effects); self.assertIsNone(g.players[0].tool)
-        self.assertIn(card,g.discard)
+        self.assertFalse(g.effects)
         self.assertEqual(g.stat('interval',0),1.5)
         self.assertEqual(g.players[1].score,132)
         self.assert_conservation(g)
@@ -186,13 +207,12 @@ class CoreTests(unittest.TestCase):
                 if g.phase=='ended': break
                 self.assertIn(g.phase,('action','cards'))
                 if g.phase=='action':
-                    if g.tool_ready(): self.do(g,'use_tool')
                     if g.eligible(): self.do(g,'score' if g.active==0 else 'slap')
                     # 巴掌已自動開始下一人的回合，不混用其角色行動。
                     if g.phase=='action': self.do(g,'to_cards')
                 elif g.phase=='cards':
                     p=g.players[g.active]
-                    choices=[c for c in p.hand if 'tool' not in g.catalog[c.definition] or not p.tool]
+                    choices=[c for c in p.hand if not g.card_locked(g.active,c.uid)]
                     if choices: self.do(g,'play',g.rng.choice(choices).uid)
                     else: self.do(g,'skip')
                 self.assert_conservation(g)
@@ -348,17 +368,6 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(len(event['selected_effects']),1)
             self.assert_conservation(g)
 
-    def test_tool_crosses_zero_and_changes_card_branch(self):
-        for start,end in ((20,-30),(-20,30),(80,30),(-80,-30),(50,0),(-50,0),(0,0)):
-            g=self.game(); tool=self.give(g,'tool'); g.players[0].hand.remove(tool)
-            g.players[0].tool=Tool(tool,0,2)
-            card=self.give(g,'shuffle'); g.y=start
-            self.do(g,'use_tool')
-            self.assertEqual(g.y,end)
-            self.do(g,'to_cards'); self.do(g,'play',card.uid)
-            self.assertEqual(g.stat('hand_limit',0),4 if end<0 else 3)
-            self.assertEqual(any(e['type']=='hand_reshuffled' for e in g.events),end>=0)
-            self.assert_conservation(g)
 
     def test_conditional_wave_preview_uses_current_sign(self):
         g=self.game(); card=self.give(g,'ripple')
@@ -524,5 +533,22 @@ class CoreTests(unittest.TestCase):
         for x in (2,4): self.assertAlmostEqual(preview.value(x),g.wave.value(x))
         g.y=50; self.do(g,'slap')
         self.assertEqual([e.kind for e in g.effects],['sin_add'])
+
+    def test_rapid_breathing_condition_uses_reciprocal_period_and_matches_preview(self):
+        for height,factor in ((0,.7),(20,.7),(-20,1/.7)):
+            g=self.game();card=self.give(g,'period');g.x=7.25;g.y=height
+            selected=g.card_effects(g.catalog['period'])
+            self.assertEqual(len(selected),1);self.assertAlmostEqual(selected[0]['factor'],factor)
+            preview=g.preview_wave(card.uid)
+            before=g.wave.value(g.x)
+            self.assertAlmostEqual(preview.value(g.x),before)
+            probe=g.x+1
+            expected=preview.value(probe)
+            self.do(g,'to_cards');self.do(g,'play',card.uid)
+            effect=next(e for e in g.effects if e.kind=='base_period')
+            self.assertAlmostEqual(effect.params['factor'],factor)
+            self.assertAlmostEqual(g.wave.value(probe),expected)
+        self.assertAlmostEqual(12*.7,8.4)
+        self.assertAlmostEqual(12/.7,17.142857142857142)
 
 if __name__=='__main__': unittest.main()

@@ -27,16 +27,18 @@ def observe(g):
     if g.phase=='action':
         legal.append(('to_cards',None))
         if g.eligible():
-            legal.extend([('score',None),('bonus_draw',None)] if g.active==0 else [('slap',None)])
-        if g.tool_ready(): legal.append(('use_tool',None))
-        if p.tool: legal.append(('discard_tool',None))
+            legal.append(('score',None) if g.active==0 else ('slap',None))
+            if g.active==0:
+                legal.extend(('action_exchange',c.uid) for c in p.hand if not g.card_locked(g.active,c.uid))
     elif g.phase=='cards':
         legal.append(('skip',None))
         for card in p.hand:
             definition=g.catalog[card.definition]
+            if g.card_locked(g.active,card.uid):continue
             legal.append(('discard',card.uid))
-            if 'tool' not in definition or p.tool is None: legal.append(('play',card.uid))
-    hand=[dict(uid=c.uid,id=c.definition,definition=deepcopy(g.catalog[c.definition])) for c in p.hand]
+            legal.append(('play',card.uid))
+    hand=[dict(uid=c.uid,id=c.definition,definition=deepcopy(g.catalog[c.definition])) for c in p.hand
+          if not g.card_locked(g.active,c.uid)]
     # 與 GUI 相同，不能看穿預覽範圍或關燈。
     end=min(g.stat('duration'),g.x+g.stat('preview',g.active))
     xs=[] if blind else [g.x+(end-g.x)*i/10 for i in range(1,11)]
@@ -59,12 +61,17 @@ def observe(g):
     tempo_previews={}
     for card in p.hand:
         effects=g.card_effects(g.catalog[card.definition])
-        if not any(e['kind'] in ('interval','duration') for e in effects):continue
+        hold=any(e['kind']=='hold_landing' and e.get('target')=='opponent' for e in effects)
+        if not hold and not any(e['kind'] in ('interval','duration') for e in effects):continue
         interval=max(.5,g.stat('interval',g.active)+sum(e.get('amount',0) for e in effects if e['kind']=='interval' and e.get('target','all') in ('self','all')))
         duration=max(0,g.stat('duration')+sum(e.get('amount',0) for e in effects if e['kind']=='duration'))
-        x=g.x+interval
+        x=g.x if hold else g.x+interval
         # 結束後沒有對手落點；其餘遵守目前可見範圍，不偷看新落點。
         tempo_previews[card.definition]=(0.0 if x>duration+1e-9 else g.wave.value(x) if not blind and x<=end+1e-9 else None)
+        if hold:
+            own_x=g.x+g.stat('interval',g.active)
+            landing_previews[card.definition]=dict(opponent=None if blind else g.wave.value(g.x),
+                self=g.wave.value(own_x) if not blind and own_x<=end+1e-9 else None)
     return dict(role=g.active,phase=g.phase,x=g.x,y=None if blind else g.y,
                 blind=blind,legal=legal,hand=hand,future=future,previews=previews,tempo_previews=tempo_previews,
                 preview_length=g.stat('preview',g.active),landings=landings,landing_previews=landing_previews,
@@ -73,5 +80,4 @@ def observe(g):
                 duration=g.stat('duration'),hand_limit=g.stat('hand_limit',g.active),
                 bonus=g.stat('score_bonus',g.active),opponent_bonus=g.stat('score_bonus',1-g.active),snore_score=g.config['snore_score'],
                 turn_score=g.config.get('snore_turn_score',1),slap_base=g.config.get('slap_base',1.05),
-                slaps_left=g.slaps_left,role_used=g.role_used,tool_used=g.tool_used,
-                tool=None if p.tool is None else dict(definition=deepcopy(g.catalog[p.tool.card.definition]),remaining=p.tool.remaining))
+                slaps_left=g.slaps_left,role_used=g.role_used)

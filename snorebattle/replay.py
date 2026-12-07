@@ -17,7 +17,7 @@ def state_digest(g):
     data=dict(revision=g.revision,phase=g.phase,active=g.active,x=g.x,y=g.y,
               players=[asdict(p) for p in g.players],draw=[asdict(c) for c in g.draw_pile],
               discard=[asdict(c) for c in g.discard],effects=[asdict(e) for e in g.effects],
-              slaps=g.slaps_left,turn=g.turn,role_used=g.role_used,tool_used=g.tool_used,
+              slaps=g.slaps_left,turn=g.turn,role_used=g.role_used,
               rng=g.rng.getstate(),wave=[(x,[asdict(e) for e in es]) for x,es in g.wave.versions])
     return hashlib.sha256(json.dumps(data,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 

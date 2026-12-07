@@ -6,7 +6,7 @@
 - `images/slapper.png`：打巴掌者。
 - `images/background.png`：整體背景。
 - `audio/card_select.wav`：選取手牌的輕短聲，可替換同名WAV。
-- `audio/card.wav`、`audio/slap.wav`、`audio/tool.wav`：事件音效。
+- `audio/card.wav`、`audio/slap.wav`：事件音效。
 - `audio/music.ogg`：循環背景音樂。
 - `fonts/font.ttf`：非 Windows 環境的中文字型備援。
 

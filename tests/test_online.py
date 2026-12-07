@@ -14,6 +14,7 @@ os.environ['SDL_VIDEODRIVER']='dummy';os.environ['SDL_AUDIODRIVER']='dummy'
 os.environ['PYGAME_HIDE_SUPPORT_PROMPT']='1'
 import pygame
 from snorebattle.app import App
+from snorebattle.core import Game
 from snorebattle.network import RoomServer
 from snorebattle.discovery import RoomBrowser, DISCOVERY_PORT
 
@@ -152,3 +153,68 @@ class OnlineTests(unittest.TestCase):
             host.online.draw_turn_notice();self.assertIsNotNone(host.online.turn_notice)
         with patch('pygame.time.get_ticks',return_value=notice['start']+1000):
             host.online.draw_turn_notice();self.assertIsNone(host.online.turn_notice)
+
+    def test_snorer_action_exchange_sends_selected_uid_and_keeps_action_phase(self):
+        host,guest=self.pair()
+        guest.command('to_cards');self.pump(lambda:guest.game.revision==1 and host.game.revision==1)
+        guest.command('skip');self.pump(lambda:guest.game.revision==2 and host.game.revision==2)
+        host.command('to_cards');self.pump(lambda:guest.game.revision==3 and host.game.revision==3)
+        host.command('skip');self.pump(lambda:guest.game.revision==4 and host.game.revision==4)
+        self.assertTrue(guest.game.eligible())
+        card=guest.game.players[0].hand[0];score=guest.game.players[0].score
+        guest.select(card.uid);guest.command('action_exchange')
+        self.pump(lambda:guest.game.revision==5 and host.game.revision==5)
+        self.assertEqual(guest.game.phase,'action');self.assertEqual(guest.game.active,0)
+        self.assertEqual(len(guest.game.players[0].hand),4)
+        self.assertEqual(guest.game.players[0].score,score)
+        self.assertTrue(any(c.uid==card.uid for c in host.game.discard))
+
+    def test_locked_card_is_red_crossed_unclickable_and_synchronized(self):
+        host,guest=self.apps
+        for app in self.apps:
+            for key,card in app.catalog.items():card['copies']=6 if key in ('ripple','silence') else 0
+        for seed in range(100):
+            g=Game(host.config,host.catalog,seed=seed)
+            if ({c.definition for c in g.players[0].hand}=={'ripple','silence'}
+                    and any(c.definition=='ripple' for c in g.players[1].hand)):break
+        host.config['seed']=seed
+        host,guest=self.pair()
+        guest.command('to_cards');self.pump(lambda:all(a.game.revision==1 for a in self.apps))
+        silence=next(c for c in guest.game.players[0].hand if c.definition=='silence')
+        guest.select(silence.uid);guest.command('play')
+        self.pump(lambda:all(a.game.revision==2 for a in self.apps))
+        locked=next(c for c in host.game.players[1].hand if host.game.card_locked(1,c.uid))
+        index=host.game.players[1].hand.index(locked)
+        host.render();x=249+index*134
+        self.assertEqual(tuple(host.canvas.get_at((x+18,600)))[:3],(130,24,36))
+        self.assertFalse(any(rect.collidepoint(x+60,668) for rect,fn in host.buttons))
+        host.select_hand(locked.uid,index);host.select(locked.uid)
+        self.assertIsNone(host.selected)
+        host.command('to_cards');self.pump(lambda:all(a.game.revision==3 for a in self.apps))
+        # 即使繞過UI直接送封鎖牌，權威端仍拒絕，雙方版本均不變。
+        host.online.client.send(dict(type='command',action='discard',card_uid=locked.uid,revision=3))
+        self.pump(lambda:'封鎖' in host.message)
+        self.assertTrue(all(a.game.revision==3 for a in self.apps))
+        host.command('skip');self.pump(lambda:all(a.game.revision==4 for a in self.apps))
+        self.assertFalse(host.game.card_locked(1,locked.uid))
+
+    def test_stagnation_switches_turn_without_camera_jump_and_keeps_gold_marker(self):
+        host,guest=self.apps
+        for key,card in host.catalog.items():card['copies']=4 if key in ('stagnation','ripple') else 0
+        for seed in range(100):
+            g=Game(host.config,host.catalog,seed=seed)
+            if any(c.definition=='stagnation' for c in g.players[0].hand):break
+        host.config['seed']=seed;host,guest=self.pair()
+        guest.command('to_cards');self.pump(lambda:all(a.game.revision==1 for a in self.apps))
+        card=next(c for c in guest.game.players[0].hand if c.definition=='stagnation')
+        guest.select(card.uid);guest.command('play')
+        self.pump(lambda:all(a.game.revision==2 for a in self.apps))
+        for app in self.apps:
+            self.assertEqual((app.game.active,app.game.x),(1,0))
+            self.assertEqual(len(app.game.points),2);self.assertTrue(app.game.points[-1]['stationary'])
+            self.assertFalse(app.camera_moving())
+            with patch.object(app.online,'draw_turn_notice'):
+                app.render()
+            self.assertEqual(tuple(app.canvas.get_at((640,269)))[:3],(247,204,113))
+        self.assertEqual(host.online.turn_notice['text'],'我的回合')
+        self.assertEqual(guest.online.turn_notice['text'],'對方的回合')

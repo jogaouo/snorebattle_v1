@@ -6,6 +6,7 @@ from .core import ROLES
 from .network import RoomServer, RoomClient, PORT, PROTOCOL, restore_view
 from .discovery import RoomBrowser
 from .replay import rules_fingerprint
+from . import banners
 
 CYAN=(89,216,211); GOLD=(247,204,113); MUTED=(151,169,194); TEXT=(231,238,249)
 PANEL=(25,37,60)
@@ -116,10 +117,8 @@ class Online:
                     a.events()
                 if game.phase=='ended':self.turn_notice=None
                 elif old is None or game.turn!=old.turn:
-                    self.turn_notice=dict(start=pygame.time.get_ticks(),
-                        text='我的回合' if game.active==self.role else '對方的回合',
-                        role=game.active,mine=game.active==self.role)
-                a.selected=None; a.inspect_tool=False; a.hand_offset=0; a.detail_scroll=0
+                    self.turn_notice=banners.turn_notice(game.active,self.role)
+                a.selected=None; a.hand_offset=0; a.detail_scroll=0
                 a._preview_key=None; a._preview_wave=None
             elif kind=='rejected':
                 self.pending=False; self.app.notify(msg['message'])
@@ -229,26 +228,14 @@ class Online:
     def banner(self):
         a=self.app
         text=f'你是{ROLES[self.role]} · '+('等待主機確認……' if self.pending else self.status)
-        a.text(text,420,75,17,CYAN if self.connected else GOLD)
+        color=CYAN if self.role==0 else (255,146,124)
+        a.text(text,420,75,17,color if self.connected else GOLD)
 
     def draw_turn_notice(self):
         notice=self.turn_notice
         if not notice or not self.connected:return
-        elapsed=pygame.time.get_ticks()-notice['start']
-        if elapsed>=1000:
-            self.turn_notice=None;return
-        t=max(0,elapsed)/1000
-        x=-1280*(1-t/.18)**3 if t<.18 else 1280*((t-.82)/.18)**3 if t>.82 else 0
-        color=CYAN if notice['mine'] else (255,146,124)
-        stripe=pygame.Surface((1280,104),pygame.SRCALPHA)
-        stripe.fill((*PANEL,235))
-        pygame.draw.line(stripe,color,(0,1),(1279,1),3)
-        pygame.draw.line(stripe,color,(0,102),(1279,102),3)
-        title=self.app.assets.font(40).render(notice['text'],True,color)
-        role=self.app.assets.font(19).render(ROLES[notice['role']],True,TEXT)
-        stripe.blit(title,title.get_rect(center=(640,37)))
-        stripe.blit(role,role.get_rect(center=(640,81)))
-        self.app.canvas.blit(stripe,(round(x),235))
+        if not banners.active(notice):self.turn_notice=None;return
+        banners.draw_turn(self.app,notice)
 
     def controls(self):
         a=self.app

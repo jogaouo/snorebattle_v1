@@ -14,7 +14,7 @@ if sys.platform=='win32' and sys.version_info[:2]==(3,12):
 try:
     import pygame
     from snorebattle.app import App,GOLD,PREVIEW,initial_window_size
-    from snorebattle.core import Game,Tool
+    from snorebattle.core import Game
 except ModuleNotFoundError:
     pygame=None
 
@@ -23,7 +23,6 @@ class UITests(unittest.TestCase):
     def setUp(self):
         with patch('pygame.display.get_desktop_sizes',return_value=[(1920,1080)]):
             self.app=App(ROOT)
-        self.app.catalog['tool']['copies']=2
         self.app.game=Game(self.app.config,self.app.catalog,seed=17)
         self.app.scene='battle'
         self.app.seen_events=len(self.app.game.events)
@@ -95,17 +94,15 @@ class UITests(unittest.TestCase):
         app.set_sfx_volume(.3)
         self.assertAlmostEqual(app.assets.sounds['card_select'].get_volume(),.3,delta=.01)
 
-    def test_settings_tabs_volume_limits_and_mute(self):
+    def test_combined_settings_scroll_and_volume_limits_and_mute(self):
         from unittest.mock import Mock
-        app=self.app
-        app.scene='settings'
-        app.settings_tab='audio';app.render()
-        app.handle(pygame.event.Event(pygame.MOUSEWHEEL,y=-1,x=0))
-        self.assertEqual(app.deck_offset,0)
-        app.set_settings_tab('cards');app.render()
-        app.handle(pygame.event.Event(pygame.MOUSEWHEEL,y=-1,x=0))
-        self.assertEqual(app.deck_offset,1)
-        app.set_settings_tab('rules');app.render()
+        app=self.app;app.scene='settings';app.render()
+        with patch.object(app,'mouse',return_value=(600,300)):
+            app.handle(pygame.event.Event(pygame.MOUSEWHEEL,y=-1,x=0))
+        self.assertEqual(app.settings_scroll,48)
+        with patch.object(app,'mouse',return_value=(600,780)):
+            app.handle(pygame.event.Event(pygame.MOUSEWHEEL,y=-1,x=0))
+        self.assertEqual(app.settings_scroll,48)
         fake_sound=Mock();app.assets.sounds['card']=fake_sound
         app.set_sfx_volume(-1)
         app.assets.sound('card')
@@ -200,55 +197,8 @@ class UITests(unittest.TestCase):
         self.assertTrue(any('y' in event for event in app.game.events))
 
 
-    def equip_tool(self):
-        g=self.app.game
-        for zone in [g.draw_pile,g.discard]+[p.hand for p in g.players]:
-            card=next((c for c in zone if c.definition=='tool'),None)
-            if card:
-                zone.remove(card)
-                g.players[0].tool=Tool(card,0,2)
-                return
-        self.fail('缺少道具測試牌')
 
-    def test_equipped_tool_inspection_does_not_activate(self):
-        app=self.app; g=app.game
-        self.equip_tool()
-        before=(g.revision,len(g.events),g.y,g.players[0].tool.remaining)
-        app.render()
-        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(400,790)))
-        self.assertTrue(app.inspect_tool)
-        self.assertIsNone(app.selected)
-        self.assertEqual(app.selected_details()[0]['id'],'tool')
-        self.assertEqual((g.revision,len(g.events),g.y,g.players[0].tool.remaining),before)
-        app.render()
-        # 裝備欄可再次點擊取消或重新查看。
-        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(400,790)))
-        self.assertFalse(app.inspect_tool)
-        app.render()
-        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(400,790)))
-        self.assertTrue(app.inspect_tool)
-        app.command('use_tool')
-        self.assertTrue(app.inspect_tool)
-        self.assertIn('剩餘 1 次',app.selected_details()[1])
-        self.assertIn('本回合已使用',app.selected_details()[1])
-        app.command('discard_tool')
-        self.assertIsNone(app.selected_details())
 
-    def test_hand_details_and_tool_selection_are_exclusive(self):
-        app=self.app; g=app.game
-        self.equip_tool()
-        card=next(c for c in g.draw_pile+g.players[0].hand if c.definition=='ripple')
-        if card in g.draw_pile:
-            g.draw_pile.remove(card); g.players[0].hand.append(card)
-        app.select(card.uid)
-        self.assertEqual(app.selected_details()[0]['id'],'ripple')
-        self.assertIsNotNone(app.selected_wave_preview())
-        app.select_tool()
-        self.assertIsNone(app.selected)
-        self.assertIsNone(app.selected_wave_preview())
-        app.select(card.uid)
-        self.assertFalse(app.inspect_tool)
-        self.assertEqual(app.selected_details()[0]['description'],g.catalog['ripple']['description'])
 
     def test_long_details_scroll_without_moving_hand(self):
         app=self.app; g=app.game
@@ -303,13 +253,13 @@ class UITests(unittest.TestCase):
 
 
     def test_slap_base_setting_steps_by_point01_without_threshold_note(self):
-        app=self.app; app.scene='settings'; app.settings_tab='rules'
+        app=self.app; app.scene='settings'
         app.config['slap_base']=1.05; app.config['amplitude']=50
         texts=[]
         with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))):
             app.render()
         self.assertFalse(any('正閾值' in text for text in texts))
-        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(480,400)))
+        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(480,510)))
         self.assertEqual(app.config['slap_base'],1.06)
         app.config['slap_base']=1.1; texts.clear()
         with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))):
@@ -333,6 +283,94 @@ class UITests(unittest.TestCase):
             app.render()
         self.assertFalse(any(text=='+0.0' for text,args in labels))
 
+
+
+
+    def test_combined_settings_clips_controls_reaches_last_card_and_keeps_footer(self):
+        from snorebattle.app import SETTINGS_VIEW
+        app=self.app;app.scene='settings';app.render()
+        footer=[rect.copy() for rect,fn in app.buttons if rect.top==770]
+        self.assertEqual(len(footer),2)
+        app.scroll_settings(10**6);app.render()
+        self.assertEqual(app.settings_scroll,app.settings_height()-SETTINGS_VIEW.height)
+        self.assertEqual([rect for rect,fn in app.buttons if rect.top==770],footer)
+        key,card=list(app.catalog.items())[-1];before=card['copies']
+        last_plus=max((rect for rect,fn in app.buttons if rect.left==1155),key=lambda rect:rect.top)
+        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=last_plus.center))
+        self.assertEqual(app.catalog[key]['copies'],before+1)
+        # 卡牌列離開可視區後，不會留下可誤觸的增減按鈕。
+        self.assertFalse(any(rect.collidepoint(1170,80) for rect,fn in app.buttons))
+        app.scroll_settings(-10**6);self.assertEqual(app.settings_scroll,0)
+
+    def test_combined_settings_audio_slider_and_no_tabs_or_extra_notes(self):
+        app=self.app;app.scene='settings'
+        texts=[];labels=[];original=app.button
+        def button(label,*args,**kwargs):
+            labels.append(label);return original(label,*args,**kwargs)
+        with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))),patch.object(app,'button',side_effect=button):
+            app.render()
+        self.assertIn('音效',texts);self.assertIn('基礎波型與對局',texts);self.assertIn('卡牌組成',texts)
+        self.assertFalse(any(label in ('音效','對局設定','卡牌組成') or '試聽' in label for label in labels))
+        with patch.object(app,'mouse',return_value=(620,185)):
+            app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(620,185)))
+        self.assertAlmostEqual(app.preferences['sfx_volume'],.5)
+
+    def test_battle_and_card_details_have_no_equipment_controls(self):
+        app=self.app;texts=[];buttons=[]
+        original=app.button
+        def button(label,*args,**kwargs):
+            buttons.append(label);return original(label,*args,**kwargs)
+        with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))),patch.object(app,'button',side_effect=button):app.render()
+        self.assertFalse(any('道具' in text for text in texts+buttons))
+        card=app.game.players[0].hand[0];app.select(card.uid)
+        self.assertEqual(app.selected_details()[0]['id'],card.definition)
+        app.select(card.uid);self.assertIsNone(app.selected_details())
+
+    def test_setting_card_descriptions_wrap_fully_without_overlapping_controls(self):
+        app=self.app;app.scene='settings'
+        key=next(iter(app.catalog));app.catalog[key]['description']='很長的卡牌效果說明。'*30
+        rows=app.settings_card_rows();row=next(row for row in rows if row[0]==key)
+        self.assertEqual(''.join(row[2]),app.catalog[key]['description'])
+        self.assertGreater(row[3],44)
+        self.assertTrue(all(app.assets.font(15).size(line)[0]<=680 for line in row[2]))
+        app.scroll_settings(485);app.render()
+        self.assertTrue(any(rect.left==1155 for rect,fn in app.buttons))
+
+    def test_unsaved_settings_are_discarded_on_exit_and_reopen(self):
+        from copy import deepcopy
+        app=self.app;app.set_scene('menu')
+        config=deepcopy(app.config);copies={k:c['copies'] for k,c in app.catalog.items()}
+        volume=app.preferences['sfx_volume']
+        app.set_scene('settings');app.adjust('period',3);app.adjust_copies('ripple',1);app.set_sfx_volume(.23)
+        app.scroll_settings(200)
+        app.set_scene('menu')
+        self.assertEqual(app.config,config)
+        self.assertEqual({k:c['copies'] for k,c in app.catalog.items()},copies)
+        self.assertEqual(app.preferences['sfx_volume'],volume)
+        app.set_scene('settings')
+        self.assertEqual(app.config,config);self.assertEqual(app.settings_scroll,0)
+
+    def test_save_commits_current_settings_but_later_unsaved_edits_are_reverted(self):
+        import tempfile,json
+        app=self.app;app.set_scene('menu')
+        with tempfile.TemporaryDirectory() as folder:
+            app.root=Path(folder);app.set_scene('settings')
+            app.adjust('period',2);app.adjust_copies('ripple',1);app.set_sfx_volume(.31)
+            saved_period=app.config['period'];saved_count=app.catalog['ripple']['copies']
+            app.save_settings()
+            app.adjust('period',4);app.adjust_copies('ripple',2);app.set_sfx_volume(.91)
+            app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_ESCAPE))
+            app.set_scene('settings')
+            self.assertEqual(app.config['period'],saved_period)
+            self.assertEqual(app.catalog['ripple']['copies'],saved_count)
+            self.assertEqual(app.preferences['sfx_volume'],.31)
+            self.assertEqual(json.loads((app.root/'saves/settings.json').read_text(encoding='utf-8'))['config']['period'],saved_period)
+
+    def test_failed_save_does_not_commit_settings_draft(self):
+        app=self.app;app.set_scene('menu');before=app.config['period']
+        app.set_scene('settings');app.adjust('period',1)
+        with patch('pathlib.Path.write_text',side_effect=OSError('test failure')):app.save_settings()
+        self.assertIn('儲存失敗',app.message)
+        app.set_scene('menu');self.assertEqual(app.config['period'],before)
+
 if __name__=='__main__': unittest.main()
-
-

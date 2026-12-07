@@ -22,15 +22,16 @@
     "amplitude": 2,
     "period": 2,
     "invert": 3,
-    "forecast": 5,
-    "pocket": 5,
+    "forecast": 4,
+    "pocket": 4,
     "slow": 2,
     "fast": 2,
     "long": 2,
     "short": 2,
     "bonus": 2,
-    "blackout": 2,
     "shuffle": 3,
-    "tool": 0
+    "blackout": 2,
+    "silence": 2,
+    "stagnation": 2
   }
 }

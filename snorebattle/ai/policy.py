@@ -7,11 +7,11 @@ from pathlib import Path
 from snorebattle.scoring import slap_points
 
 DEFAULTS=dict(wave=2.0,forecast=1.2,hand_limit=1.5,bonus=2.5,time=.35,
-              interval=.8,exchange=.9,tool=.4,blackout=.8,draw_bias=.4,
+              interval=.8,exchange=.9,blackout=.8,draw_bias=.4,
               slap_threshold=.9,urgency=1.0,explore=.04,
               growth=0.0,burst=0.0,precision=0.0,peak_fraction=.85,threat=0.0,buffer=1.2,harvest_score=250.0,win_safety=2.0,rebuild_time=12.0,late_score_multiplier=2.0,recent_weight=.35,landing=0.0,interval_explore=.25,shorten_bias=.8,control_explore=0.0,control_avoid=0.0,control_safety=0.0,loose_plan=0.0,burst_height=80.0)
 BOUNDS=dict(wave=(0,6),forecast=(0,4),hand_limit=(0,4),bonus=(0,6),time=(0,2),
-            interval=(0,3),exchange=(0,3),tool=(0,3),blackout=(0,3),draw_bias=(0,1),
+            interval=(0,3),exchange=(0,3),blackout=(0,3),draw_bias=(0,1),
             slap_threshold=(.1,12),urgency=(.3,3),explore=(0,.3),
             growth=(0,12),burst=(0,6),precision=(0,4),peak_fraction=(.4,1),threat=(0,4),buffer=(.5,3),harvest_score=(200,300),win_safety=(1,5),rebuild_time=(6,24),late_score_multiplier=(1.5,4),recent_weight=(0,1),landing=(0,5),interval_explore=(0,1),shorten_bias=(.5,1),control_explore=(0,1),control_avoid=(0,1),control_safety=(0,1),loose_plan=(0,1),burst_height=(40,160))
 
@@ -255,7 +255,7 @@ class Policy:
             self.last_reason='小機率探索';return self.rng.choice(legal)
         if o['phase']=='action':
             choice=self.action(o,w)
-            if not self.last_reason:self.last_reason='依目前得分機會與道具用途選擇行動'
+            if not self.last_reason:self.last_reason='依目前得分機會選擇行動'
             return choice
         if self.data['kind']=='peak' and o['role']==1 and o['phase']=='cards' and o['slaps_left']:
             options=[];seen_interval=set()
@@ -301,17 +301,12 @@ class Policy:
 
     def action(self,o,w):
         legal=o['legal']; y=o['y']
-        if ('use_tool',None) in legal and y is not None:
-            amount=o['tool']['definition']['tool']['amount']
-            moved=y-amount if y>0 else y+amount if y<0 else y
-            gain=self.immediate_utility(o,moved)-self.immediate_utility(o,y)
-            # 也考慮夢境重整的條件分支，但只有持牌時才有價值。
-            if any(c['id']=='shuffle' for c in o['hand']) and y>=0 and moved<0: gain+=.4
-            if gain>.05: return ('use_tool',None)
         if ('score',None) in legal:
             room=max(1,o['hand_limit'])
-            if len(o['hand'])<room*w['draw_bias'] and o['duration']-o['x']>8*o['interval']:
-                return ('bonus_draw',None)
+            exchanges=[action for action in legal if action[0]=='action_exchange']
+            if exchanges and len(o['hand'])<room*w['draw_bias'] and o['duration']-o['x']>8*o['interval']:
+                values={c['uid']:self.card_value(o,c,w) for c in o['hand']}
+                return min(exchanges,key=lambda action:values[action[1]])
             return ('score',None)
         if self.data['kind']=='peak' and o['role']==1:
             choice=self.peak_action(o,w)
@@ -364,6 +359,14 @@ class Policy:
                 value+=(-delta if o['role']==0 else delta)*w['interval']
             elif k=='blackout': value+=w['blackout'] if not own else -w['blackout']
             elif k=='reshuffle': value+=uncertainty*w['exchange']*.6
+            elif k=='lock_matching':
+                names={c['definition']['name'] for c in o['hand'] if c['uid']!=card['uid']}
+                value+=.3*min(3,len(names))
+            elif k=='hold_landing':
+                before=o.get('landings',{}).get('opponent');after=o['y']
+                if before is not None and after is not None:
+                    if o['role']==0:value+=(max(0,before)-max(0,after))/max(1,o['threshold'])
+                    else:value+=float(abs(before)>=o['threshold'])-float(abs(after)>=o['threshold'])
         if self.data['kind']=='peak' and o['role']==1:
             left=max(0,o['duration']-o['x'])
             for e in card['definition']['effects']:
@@ -384,7 +387,6 @@ class Policy:
                     value+=e['amount']*w['time']*(1 if investing else -1)
                 elif k in ('score_bonus','preview') and not o['slaps_left']:
                     value-=e['amount']*(w['bonus'] if k=='score_bonus' else w['forecast'])
-        if 'tool' in card['definition']: value+=w['tool']
         if self.data['kind']=='peak' and card['id'] in o.get('landing_previews',{}):
             before=o['landings'];after=o['landing_previews'][card['id']]
             def payoff(height,bonus=0):

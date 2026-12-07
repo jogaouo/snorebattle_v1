@@ -12,21 +12,17 @@ from .replay import Replay,Recorder
 def bot_root(app): return app.root.parent/'snorebot'
 
 def bot_modules(app):
-    path=bot_root(app)
-    if not (path/'botlab/policy.py').exists():
-        from .ai.policy import Policy,load_profile
-        from .ai.environment import observe,stable_seed
-        return Policy,load_profile,observe,stable_seed
-    if str(path) not in sys.path: sys.path.insert(0,str(path))
-    from botlab.policy import Policy,load_profile
-    from botlab.environment import observe,stable_seed
+    # 外部訓練策略可能仍依賴已移除的道具API，統一使用本版觀察邊界與策略。
+    from .ai.policy import Policy,load_profile
+    from .ai.environment import observe,stable_seed
     return Policy,load_profile,observe,stable_seed
+
 
 def install_game(app,game):
     app.tutorial=None
     app.game=game; app.scene='battle'
     app.camera_x=app.camera_from=app.camera_target=game.x
-    app.selected=None;app.inspect_tool=False;app.detail_scroll=0;app.hand_offset=0
+    app.selected=None;app.detail_scroll=0;app.hand_offset=0
     app._preview_key=None;app._preview_wave=None
     app.seen_events=len(game.events);app.log_open=False
     app.message='';app.message_until=0
@@ -77,7 +73,7 @@ class ReplayMode:
     def is_bot_turn(self): return False
     def describe_card_command(self,item):
         role=('打呼者','打巴掌者')[item['player']]
-        verb={'play':'出牌','discard':'棄牌','use_tool':'使用道具'}.get(item['action'],item['action'])
+        verb={'play':'出牌','discard':'棄牌'}.get(item['action'],item['action'])
         name=self.card_names.get(item.get('card_uid'),'')
         return f'{role} {verb}：{name}'
 
@@ -85,7 +81,7 @@ class ReplayMode:
         """只預告回放的下一步，不呼叫 dispatch，也不消耗卡牌。"""
         a=self.app;r=self.replay
         self.upcoming_uid=None;self.upcoming_label=''
-        a.selected=None;a.inspect_tool=False;a.detail_scroll=0
+        a.selected=None;a.detail_scroll=0
         if r.cursor>=len(r.data['commands']): return
         item=r.data['commands'][r.cursor]
         if item['action'] in ('play','discard'):
@@ -97,10 +93,6 @@ class ReplayMode:
                 a.selected=self.upcoming_uid
                 if index<a.hand_offset: a.hand_offset=index
                 elif index>=a.hand_offset+4: a.hand_offset=index-3
-        elif item['action']=='use_tool' and a.game.players[a.game.active].tool:
-            a.inspect_tool=True
-            tool=a.game.players[a.game.active].tool
-            self.upcoming_label='準備使用道具：'+a.game.catalog[tool.card.definition]['name']
         # 即使倍速播放，卡牌也至少顯示 0.6 秒。
         delay=max(600,int(850/self.speed)) if self.upcoming_label else int(850/self.speed)
         self.next_action=pygame.time.get_ticks()+delay
@@ -124,7 +116,7 @@ class ReplayMode:
                 if self.app.game.x!=previous:
                     self.app.camera_from=self.app.camera_x;self.app.camera_target=self.app.game.x
                     self.app.camera_started=pygame.time.get_ticks()
-            self.app.selected=None;self.app.inspect_tool=False;self.app.hand_offset=0
+            self.app.selected=None;self.app.hand_offset=0
             self.app.events()
             self.prepare_upcoming()
         except Exception as error:

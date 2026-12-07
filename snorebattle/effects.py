@@ -15,7 +15,6 @@ class Effect:
         return x >= self.start and (self.end is None or x < self.end)
 
 WAVE_HANDLERS = {}
-TOOL_HANDLERS = {}
 
 def wave_handler(name):
     def register(fn):
@@ -53,14 +52,8 @@ def amplitude(c, p, x, start):
 def period(c, p, x, start):
     change_base(c, p, x, 'period', start)
 
-def toward_zero(game, player, params):
-    amount = params['amount']
-    # 固定距離朝 0 的方向移動，允許跨越；正好為 0 時沒有方向，不移動。
-    if game.y > 0: game.y -= amount
-    elif game.y < 0: game.y += amount
 
-TOOL_HANDLERS['toward_zero'] = toward_zero
 
 # 非波形效果由核心依領域處理，新增種類也需註冊而非依卡名判斷。
 STAT_KINDS = {'preview', 'hand_limit', 'interval', 'duration', 'score_bonus', 'blackout'}
-IMMEDIATE_KINDS = {'reshuffle'}
+IMMEDIATE_KINDS = {'reshuffle','lock_matching','hold_landing'}

@@ -65,6 +65,8 @@ class NetworkTests(unittest.TestCase):
         for role in (0,1):
             payload=json.loads(encode(snapshot(g,role)))
             self.assertEqual(payload['players'][1-role]['hand'],[])
+            self.assertNotIn('tool_used',payload)
+            self.assertTrue(all('tool' not in p for p in payload['players']))
             self.assertNotIn('seed',payload);self.assertNotIn('draw_pile',payload)
             self.assertFalse(any(e['type']=='game_started' or 'order' in e for e in payload['events']))
             self.assertTrue(all('card_uid' not in e for e in payload['events'] if e['type']=='command_applied'))
@@ -78,16 +80,16 @@ class NetworkTests(unittest.TestCase):
             if a:self.assertAlmostEqual(a.value(2.5),b.value(2.5))
 
     def test_both_roles_full_match_and_verified_replay(self):
-        for card in self.catalog.values():card['copies']=2 if card['id'] in ('ripple','swell','tool','quiet','blackout') else 0
+        for card in self.catalog.values():card['copies']=2 if card['id'] in ('ripple','swell','quiet','blackout') else 0
         clients=self.pair(role=1)
         for _ in range(60):
             g=self.server.game
             if g.phase=='ended':break
             uid=None
             if g.phase=='action':
-                action='slap' if g.active==1 and g.eligible() else 'score' if g.active==0 and g.eligible() else 'use_tool' if g.tool_ready() else 'to_cards'
+                action='slap' if g.active==1 and g.eligible() else 'score' if g.active==0 and g.eligible() else 'to_cards'
             else:
-                card=next((c for c in g.players[g.active].hand if 'tool' not in g.catalog[c.definition] or g.players[g.active].tool is None),None)
+                card=next(iter(g.players[g.active].hand),None)
                 action='play' if card else 'skip';uid=card.uid if card else None
             revision=g.revision+1;self.send(clients[g.active],action,uid)
             for role,client in enumerate(clients):

@@ -27,4 +27,4 @@ class ComputerController:
             self.message=str(error);app.notify('電腦已停止：'+str(error))
             self.next_action=10**15
         finally:
-            self.applying=False;app.selected=None;app.inspect_tool=False
+            self.applying=False;app.selected=None

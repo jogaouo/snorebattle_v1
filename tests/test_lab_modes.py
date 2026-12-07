@@ -114,6 +114,5 @@ class LabModeTests(unittest.TestCase):
                 app.lab_mode.tick()
                 self.assertIsNone(app.selected)
             self.assertIsNone(getattr(app.lab_mode,'upcoming_uid',None))
-            self.assertFalse(app.inspect_tool)
 
 if __name__=='__main__':unittest.main()

@@ -196,12 +196,8 @@ class TutorialTests(unittest.TestCase):
         for lesson in t.lessons.values():
             for step in lesson['steps']:
                 if step['kind']=='info':
-                    if step.get('title')=='打巴掌前，先記住這幾件事':
-                        self.assertEqual(step['presentation'],'image_card')
-                        self.assertEqual(step['image'],'slap_scoring')
-                    else:
-                        self.assertEqual(step['presentation'],'story')
-                        self.assertNotIn('image',step)
+                    self.assertEqual(step['presentation'],'story')
+                    self.assertNotIn('image',step)
         t.start_lesson('slapper');self.drive(lambda step:step.get('action')=='slap')
         before=t.step_index;now=self.now;self.app.command('slap')
         self.assertEqual(t.step_index,before)
@@ -219,6 +215,8 @@ class TutorialTests(unittest.TestCase):
 
     def test_wave_lesson_previews_both_players_and_expiration_before_play(self):
         t=self.app.tutorial;t.start_lesson('cards_wave');g=self.app.game
+        self.assertEqual(t.current['presentation'],'role_intro')
+        t.acknowledge()
         self.assertEqual(t.current['presentation'],'action_banner')
         self.drive(lambda step:step.get('focus')=='wave_opponent')
         before=state_digest(g)
@@ -243,6 +241,110 @@ class TutorialTests(unittest.TestCase):
         self.assertEqual(t.current['presentation'],'role_intro')
         self.assertNotIn('cards_wave',t.completed)
         t.complete();self.assertEqual(t.page,'cards');self.assertIn('cards_wave',t.completed)
+
+    def test_role_lessons_hide_header_narration_and_show_instruction_cards(self):
+        for lesson in ('snorer','slapper','cards_wave'):
+            t=self.app.tutorial;t.start_lesson(lesson)
+            self.drive(lambda step:step.get('action')=='to_cards')
+            drawn=[]
+            with patch.object(self.app,'text',side_effect=lambda text,*args,**kwargs:drawn.append((str(text),args))):self.app.render()
+            self.assertFalse(any(text in ('旁白','依提示親自操作') for text,args in drawn))
+            hint=t.current['hint']
+            self.assertEqual(''.join(text for text,args in drawn if args[1]>=777),'本步依金框操作。'+hint)
+
+    def test_both_role_quizzes_keep_selection_unlocked_and_wrong_answer_floats(self):
+        for lesson in ('snorer','slapper'):
+            t=self.app.tutorial;t.start_lesson(lesson)
+            self.drive(lambda step:step.get('confirm_on_play'))
+            g=self.app.game;index=t.step_index;before=state_digest(g)
+            right=t.card_uid(t.current['card'])
+            wrong=next(c.uid for c in g.players[t.role].hand if c.uid!=right)
+            self.app.select_hand(right,next(i for i,c in enumerate(g.players[t.role].hand) if c.uid==right))
+            self.assertEqual(t.step_index,index)
+            self.app.select_hand(wrong,next(i for i,c in enumerate(g.players[t.role].hand) if c.uid==wrong))
+            self.app.command('play')
+            self.assertEqual(t.step_index,index);self.assertEqual(state_digest(g),before)
+            self.assertIn('不對喔',t.feedback_animation['text'])
+            self.assertTrue(t.allow_selection(right))
+            animation=t.feedback_animation;self.now+=300
+            t.draw_feedback()
+            self.assertEqual(t.feedback_animation,animation)
+            self.app.select_hand(right,next(i for i,c in enumerate(g.players[t.role].hand) if c.uid==right))
+            self.assertEqual(t.step_index,index)
+            self.assertIsNone(t.feedback_animation)
+            self.app.command('play');self.assertEqual(t.current['kind'],'auto')
+
+    def test_wave_template_only_allows_current_guided_operation(self):
+        t=self.app.tutorial;t.start_lesson('cards_wave')
+        self.drive(lambda step:step['kind']=='select')
+        g=self.app.game;before=state_digest(g)
+        wrong=next(c for c in g.players[0].hand if c.definition!=t.current['card'])
+        self.app.select_hand(wrong.uid,g.players[0].hand.index(wrong))
+        self.assertIsNone(self.app.selected)
+        for action in ('score','action_exchange','discard','skip','play'):
+            self.app.command(action)
+            self.assertEqual(state_digest(g),before)
+        correct=t.card_uid(t.current['card'])
+        self.app.select_hand(correct,next(i for i,c in enumerate(g.players[0].hand) if c.uid==correct))
+        self.assertEqual(t.current['presentation'],'preview_hold')
+        self.assertEqual(self.app.selected,correct)
+        self.assertIsNotNone(self.app.selected_wave_preview())
+        self.drive(lambda step:step.get('focus')=='wave_opponent')
+        self.assertFalse(t.allow_command('play',correct))
+        self.assertEqual(state_digest(g),before)
+        self.drive();self.assertEqual(t.current['kind'],'finish')
+
+    def test_wave_banners_match_phase_and_do_not_prompt_unavailable_scoring(self):
+        t=self.app.tutorial;t.start_lesson('cards_wave');seen=[]
+        def draw(app,title,hint,*args,**kwargs):
+            if title in ('行動階段','出牌階段'):
+                self.assertEqual(title,'出牌階段' if app.game.phase=='cards' else '行動階段')
+                self.assertEqual(app.game.active,t.role)
+                self.assertNotIn('取得分數',hint)
+                self.assertNotIn('打巴掌',hint)
+                seen.append((title,hint))
+        with patch('snorebattle.banners.draw',side_effect=draw):self.drive()
+        self.assertTrue(any(title=='行動階段' for title,hint in seen))
+        self.assertTrue(any(title=='出牌階段' for title,hint in seen))
+        self.assertIn(('行動階段',t.lesson['phase_hints']['action']),seen)
+        self.assertIn(('出牌階段',t.lesson['phase_hints']['cards']),seen)
+
+    def test_function_lessons_focus_actual_stats_and_block_early_operations(self):
+        for lesson,focuses in (('cards_advantage',('hand_limit','preview_range')),('cards_time',('interval','duration'))):
+            with self.subTest(lesson=lesson):
+                t=self.app.tutorial;t.start_lesson(lesson)
+                self.assertTrue(t.uses_story_template)
+                self.assertFalse(any(s.get('presentation')=='image_card' for s in t.lesson['steps']))
+                for focus in focuses:
+                    self.drive(lambda step:step.get('focus')==focus)
+                    before=state_digest(self.app.game)
+                    for action in ('score','skip','to_cards','play'):
+                        self.app.command(action)
+                        self.assertEqual(state_digest(self.app.game),before)
+                self.drive()
+                g=self.app.game
+                if lesson=='cards_advantage':
+                    self.assertEqual(len(g.players[0].hand),4)
+                    self.assertEqual(g.stat('hand_limit',0),4)
+                    self.assertEqual(g.stat('preview',0),3)
+                else:
+                    self.assertEqual(g.stat('interval',0),1)
+                    self.assertEqual(g.stat('duration'),15)
+
+    def test_function_banners_describe_current_phase_without_wave_preview_prompt(self):
+        for lesson in ('cards_advantage','cards_time'):
+            with self.subTest(lesson=lesson):
+                t=self.app.tutorial;t.start_lesson(lesson);seen=set()
+                def draw(app,title,hint,*args,**kwargs):
+                    if title in ('行動階段','出牌階段'):
+                        self.assertEqual(title,'出牌階段' if app.game.phase=='cards' else '行動階段')
+                        self.assertEqual(app.game.active,t.role)
+                        self.assertNotIn('取得分數',hint)
+                        self.assertNotIn('紫色預覽',hint)
+                        self.assertEqual(hint,t.lesson['phase_hints'][app.game.phase])
+                        seen.add(title)
+                with patch('snorebattle.banners.draw',side_effect=draw):self.drive()
+                self.assertEqual(seen,{'行動階段','出牌階段'})
 
     def test_script_hands_draws_and_opponent_actions_are_deterministic(self):
         for id,lesson in self.app.tutorial.lessons.items():
@@ -306,7 +408,7 @@ class TutorialTests(unittest.TestCase):
         t.acknowledge();self.assertEqual(t.current['presentation'],'action_banner')
         self.now+=1000;self.app.render()
         self.assertEqual(t.current['presentation'],'action_banner')
-        self.now+=1101;self.app.render()
+        self.now+=2101;self.app.render()
         self.assertEqual(t.current['presentation'],'locate_score')
         self.now+=5000;self.app.render()
         self.assertEqual(t.current['presentation'],'locate_score')
@@ -331,6 +433,22 @@ class TutorialTests(unittest.TestCase):
         self.assertEqual(t.phase_banner['title'],'行動階段')
         self.assertNotEqual((t.animation or {}).get('kind'),'card')
 
+    def test_turn_and_phase_banners_are_sequential_and_use_shared_renderer(self):
+        t=self.app.tutorial;t.start_lesson('snorer')
+        t.acknowledge()
+        self.assertEqual(t.turn_notice['text'],'我的回合')
+        with patch('snorebattle.banners.draw') as draw:
+            self.now+=350;self.app.render()
+            self.assertEqual(draw.call_args.args[1],'我的回合')
+            draw.reset_mock();self.now+=1000;self.app.render()
+            self.assertEqual(draw.call_args.args[1],'行動階段')
+        self.drive(lambda step:step.get('action')=='play')
+        self.app.command('play')
+        self.assertEqual(t.turn_notice['text'],'對方的回合')
+        self.assertFalse(t.ready())
+        self.drive()
+        self.assertEqual(t.current['kind'],'finish')
+
     def test_info_card_only_has_one_continue_button(self):
         t=self.app.tutorial;t.start_lesson('snorer')
         self.drive(lambda step:step['kind']=='info')
@@ -354,7 +472,7 @@ class TutorialTests(unittest.TestCase):
 
     def test_info_cards_can_be_inserted_in_json_and_use_optional_artwork(self):
         path=self.root/'data/tutorial/lessons.json';data=json.loads(path.read_text(encoding='utf-8'))
-        data['lessons'][0]['steps'].insert(1,dict(kind='info',title='新增圖卡',body='可在劇本中插入說明。',emphasis='說明',image='custom'))
+        data['lessons'][0]['steps'].insert(1,dict(kind='info',presentation='image_card',title='新增圖卡',body='可在劇本中插入說明。',emphasis='說明',image='custom'))
         path.write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8')
         folder=self.root/'assets/tutorial';folder.mkdir(parents=True)
         art=pygame.Surface((300,100));art.fill((22,200,160));pygame.image.save(art,str(folder/'custom.png'))
@@ -367,7 +485,7 @@ class TutorialTests(unittest.TestCase):
 
     def test_blackout_demo_shows_affected_view_then_expires_normally(self):
         t=self.app.tutorial;t.start_lesson('cards_special')
-        self.drive(lambda step:step['kind']=='observe')
+        self.drive(lambda step:step.get('focus')=='special_graph' and step.get('show_opponent'))
         self.assertEqual(self.app.game.active,1);self.assertTrue(self.app.game.stat('blackout',1))
         texts=[]
         with patch.object(self.app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))):self.app.render()
@@ -375,6 +493,58 @@ class TutorialTests(unittest.TestCase):
         t.acknowledge();self.drive()
         self.assertEqual(self.app.game.stat('blackout',1),0)
         self.assert_isolated()
+
+    def test_special_cards_show_matching_locks_one_turn_and_stationary_landing(self):
+        t=self.app.tutorial;t.start_lesson('cards_special');g=self.app.game
+        self.assertTrue(t.uses_story_template)
+        self.drive(lambda step:step.get('focus')=='special_hand' and step.get('show_opponent'))
+        self.assertEqual(g.active,1);self.assertFalse(t.hidden_opponent())
+        locked=[c.definition for c in g.players[1].hand if g.card_locked(1,c.uid)]
+        self.assertEqual(locked,['quiet','stagnation'])
+        before=state_digest(g)
+        for c in g.players[1].hand:self.app.select_hand(c.uid,0)
+        for action in ('play','discard','skip'):self.app.command(action)
+        self.assertEqual(state_digest(g),before)
+        self.drive(lambda step:step.get('focus')=='special_graph' and not step.get('show_opponent') and g.x==6)
+        self.assertEqual(t.next_landing()[0],7.5)
+        self.drive(lambda step:step.get('focus')=='special_graph' and g.x==6 and g.active==1)
+        self.assertTrue(g.points[-1]['stationary'])
+        self.assertEqual(g.points[-1]['x'],g.points[-2]['x'])
+        self.assertFalse(g.players[1].stay_next)
+        self.assertFalse(g.players[1].blocked_names)
+        self.assertEqual(g.stat('blackout',1),0)
+        self.drive()
+        self.assertEqual(g.x,7.5)
+        played=[e['card_id'] for e in g.events if e['type']=='card_played']
+        self.assertEqual(played,['blackout','silence','forecast','stagnation'])
+        self.assert_isolated()
+
+    def test_shared_wait_prompt_and_two_slap_setup_do_not_change_rules(self):
+        t=self.app.tutorial
+        for lesson in t.lessons.values():
+            self.assertEqual(build_game(self.app,lesson).slaps_left,2)
+        t.start_lesson('snorer')
+        self.drive(lambda step:step.get('presentation')=='locate_score')
+        before=state_digest(self.app.game);index=t.step_index;texts=[]
+        with patch.object(self.app,'text',side_effect=lambda text,*a,**k:texts.append(str(text))):self.app.render()
+        self.assertIn('展示中…',texts);self.assertIn('稍後自動繼續',texts)
+        self.assertEqual(t.step_index,index);self.assertEqual(state_digest(self.app.game),before)
+
+    def test_time_and_stationary_predictions_explicitly_mark_selected_card_preview(self):
+        t=self.app.tutorial
+        for lesson,card in (('cards_time','fast'),('cards_special','stagnation')):
+            t.start_lesson(lesson)
+            self.drive(lambda step:step['kind']=='select' and step.get('card')==card)
+            texts=[]
+            with patch.object(self.app,'text',side_effect=lambda text,*a,**k:texts.append(str(text))):self.app.render()
+            self.assertTrue(any(v.startswith('下次輪到你 x=') for v in texts))
+            uid=t.card_uid(card);g=self.app.game;before=state_digest(g)
+            self.app.select_hand(uid,next(i for i,c in enumerate(g.players[t.role].hand) if c.uid==uid))
+            self.drive(lambda step:step['kind']=='command' and step['action']=='play')
+            texts=[]
+            with patch.object(self.app,'text',side_effect=lambda text,*a,**k:texts.append(str(text))):self.app.render()
+            self.assertTrue(any(v.startswith('選牌後預覽：下次輪到你') for v in texts))
+            self.assertEqual(state_digest(g),before)
 
     def test_lesson_completion_and_exit_never_start_pve(self):
         t=self.app.tutorial;t.start_lesson('snorer');self.drive();t.complete()

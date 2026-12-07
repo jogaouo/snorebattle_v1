@@ -85,7 +85,7 @@
         {
           "kind": "select",
           "card": "ripple_reverse",
-          "hint": "試試「夢中逆流」！點一下，看看紫色的未來曲線。這次先替下個回合鋪路。",
+          "hint": "試試「夢中逆流」！點一下，看看紫色的未來曲線。這次先替下個回合鋪路。 卡牌的秒數是橫軸遊戲時間，不是現實倒數。",
           "quiz": false
         },
         {
@@ -109,7 +109,7 @@
         },
         {
           "kind": "info",
-          "title": "下一次落點可以得分了",
+          "title": "現在的落點可以得分了",
           "body": "現在落點是 {height}，已達到閾值。你剛才出的牌，製造了這次得分機會。",
           "emphasis": "符合條件 → 取得分數",
           "presentation": "story"
@@ -122,7 +122,7 @@
         {
           "kind": "observe",
           "focus": "next_landing",
-          "title": "又輪到你了……下一次呢？",
+          "title": "分數到手了……下一次呢？",
           "hint": "這次拿到分數了！不過看下一次輪到你的落點，還在 ±50 之間，不能得分呢……用手牌替下個回合創造機會吧！",
           "next_label": "下一步"
         },
@@ -177,7 +177,8 @@
           "footer": "把握每一次落點，創造屬於你的得分機會。",
           "next_label": "完成教學"
         }
-      ]
+      ],
+      "template": "story"
     },
     {
       "id": "slapper",
@@ -290,10 +291,9 @@
         {
           "kind": "info",
           "title": "打巴掌前，先記住這幾件事",
-          "body": "落點大於 0 才能打巴掌，每場只有兩次機會。分數以固定倍率的落點高度次方計算，因此越高越好！這次先保留機會，用卡牌準備更高的落點。",
+          "body": "落點大於 0 才能打巴掌，這次教學有兩次巴掌機會。分數以固定倍率的落點高度次方計算，因此越高越好！這次先保留機會，用卡牌準備更高的落點。",
           "emphasis": "正值才能打｜只有兩次機會｜越高得分越多",
-          "presentation": "image_card",
-          "image": "slap_scoring"
+          "presentation": "story"
         },
         {
           "kind": "command",
@@ -303,7 +303,7 @@
         {
           "kind": "select",
           "card": "swell",
-          "hint": "點選「呼聲加倍」。注意金色虛線標記的「下次輪到你」，比較加倍後的高度。",
+          "hint": "點選「呼聲加倍」。注意金色虛線標記的「下次輪到你」，比較加倍後的高度。 卡牌的秒數是橫軸遊戲時間，不是現實倒數。",
           "quiz": false
         },
         {
@@ -336,7 +336,7 @@
         {
           "kind": "info",
           "title": "打完巴掌之後",
-          "body": "巴掌會清除可重置的效果和道具，直接換人，不再進入你的出牌階段。部分功能效果仍會保留。",
+          "body": "巴掌會清除可重置的效果，直接換人，不再進入你的出牌階段。功能牌的效果不會被巴掌清除。",
           "emphasis": "打巴掌 → 直接換打呼者",
           "presentation": "story"
         },
@@ -366,10 +366,18 @@
           "hint": "先進入出牌階段，再比較手上的牌。"
         },
         {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "接下來，換你親自操作了！",
+          "hint": "這次不指定答案。試著用手上的牌，讓自己下一次落點變成正值吧！選牌後可以換選，按「出牌並補滿」才會確認答案。",
+          "footer": "選錯不會消耗手牌，再想想、換一張試試。"
+        },
+        {
           "kind": "select",
           "card": "invert",
-          "hint": "考考你：哪張牌能讓自己的下一次負值落點變成正值？可點選手牌比較預覽。",
-          "quiz": true
+          "hint": "三張牌都可以選。比較紫色預覽，找出能讓下一次落點變成正值的牌，再按「出牌並補滿」確認。",
+          "quiz": true,
+          "confirm_on_play": true
         },
         {
           "kind": "command",
@@ -406,7 +414,8 @@
           "footer": "把握有限的巴掌機會，挑選值得出手的落點。",
           "next_label": "完成教學"
         }
-      ]
+      ],
+      "template": "story"
     },
     {
       "id": "cards_wave",
@@ -436,11 +445,18 @@
       },
       "steps": [
         {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "這次，來改變波形吧！",
+          "hint": "這段你來當打呼者。波形牌會改變接下來的曲線，也會改變兩位玩家之後的落點。先試試疊加，再試試放大！",
+          "footer": "卡牌的秒數是橫軸遊戲時間，不是現實倒數。"
+        },
+        {
           "kind": "showcase",
           "presentation": "action_banner",
           "duration_ms": 2400,
           "title": "行動階段",
-          "hint": "輪到你了！這次來試試能改變波型的卡牌。"
+          "hint": "這次專心觀察波形，接著前往出牌階段。"
         },
         {
           "kind": "command",
@@ -470,13 +486,13 @@
           "kind": "observe",
           "focus": "wave_opponent",
           "title": "先看看打巴掌者的下一次落點",
-          "hint": "同一個時間位置，原波形與預覽波形的高度不同了！打巴掌者接下來會落到新的高度。"
+          "hint": "輪到對手時，原本會落在青色圈圈；出牌後，會改落在紫色圓點。同一個時間位置，落點高度變了呢！"
         },
         {
           "kind": "observe",
           "focus": "wave_self",
           "title": "那打呼者的下一次落點呢？",
-          "hint": "你的下次落點也改變了！出牌改變波形，會一起影響雙方之後的落點高度。"
+          "hint": "下次輪到你時，青色是原本的落點，紫色是出牌後的落點。這張牌會一起改變雙方後續的落點！"
         },
         {
           "kind": "observe",
@@ -537,7 +553,7 @@
           "kind": "observe",
           "presentation": "role_intro",
           "title": "效果會持續多久，也要看仔細！",
-          "hint": "不同波型牌的效果與持續時間都不同。出牌前先看預覽，謹慎評估各種效果，才能疊加出自己想要的波形呢！",
+          "hint": "「6秒」指波形橫軸的時間，不是操作時的倒數。不同波形牌的效果與持續時間都不同，出牌前看清楚，才能拼出自己想要的波形！",
           "footer": ""
         },
         {
@@ -567,7 +583,12 @@
           "next_label": "完成教學"
         }
       ],
-      "summary": "夢中漣漪、呼聲加倍"
+      "summary": "夢中漣漪、呼聲加倍",
+      "template": "story",
+      "phase_hints": {
+        "action": "回到你的回合，看看剛才出牌後的波形。",
+        "cards": "選牌觀察紫色預覽，再親自出牌改變波形。"
+      }
     },
     {
       "id": "cards_advantage",
@@ -599,27 +620,40 @@
       },
       "steps": [
         {
-          "kind": "info",
-          "title": "功能牌不一定改變曲線",
-          "body": "睡衣口袋增加手牌上限；預知夢增加自己可見的未來範圍。這些優勢不是立即得分，而是增加後續選擇。",
-          "emphasis": "更多手牌｜看得更遠",
-          "presentation": "story"
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "不只改變波形，也能建立優勢！",
+          "hint": "這段你來當打呼者。功能牌可以讓手牌變多、看得更遠；它們不直接改變波形，卻能讓你之後有更多選擇。",
+          "footer": ""
+        },
+        {
+          "kind": "observe",
+          "focus": "hand_limit",
+          "title": "先看看，你能拿幾張牌？",
+          "hint": "這裡分別是目前手牌張數與手牌上限。現在上限是 {hand_limit} 張；一般出牌後會補到這個上限。"
         },
         {
           "kind": "command",
           "action": "to_cards",
-          "hint": "先進入出牌階段。"
+          "hint": "前往出牌階段，試試增加手牌上限。"
         },
         {
           "kind": "select",
           "card": "pocket",
-          "hint": "點選「睡衣口袋」。出牌後觀察手牌數量與上限。",
+          "hint": "點選「睡衣口袋」，先看看右側的卡牌效果。",
           "quiz": false
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "替手牌，多準備一個口袋！",
+          "hint": "睡衣口袋會讓自己的手牌上限增加 1。它不改變波形，所以不會出現紫色波形預覽。打出去看看吧！",
+          "footer": ""
         },
         {
           "kind": "command",
           "action": "play",
-          "hint": "比較預覽後，按「出牌並補滿」。",
+          "hint": "按「出牌並補滿」，觀察上限與手牌張數。",
           "card": "pocket"
         },
         {
@@ -632,27 +666,49 @@
               "action": "skip"
             }
           ],
-          "hint": "對手正在按照固定劇本操作，請觀察它的出牌與換人。"
+          "hint": "先讓對手行動，再回來看看你的變化。"
         },
         {
           "kind": "observe",
-          "hint": "手牌上限現在是 {hand_limit}，出牌後也補到了新上限。接著看看視野如何增加。"
+          "focus": "hand_limit",
+          "title": "口袋變大，選擇也變多了！",
+          "hint": "手牌上限變成 {hand_limit} 張，剛才出牌後也補到新上限了。之後一般出牌也會補到新的上限。"
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "牌變多了，那能不能看得更遠？",
+          "hint": "接著試試預知夢！先看看目前的波形，哪裡開始變成「未知」呢？",
+          "footer": ""
+        },
+        {
+          "kind": "observe",
+          "focus": "preview_range",
+          "title": "未知的後面，現在還看不到",
+          "hint": "金色線標出目前能看見的未來範圍，現在是 {preview} 秒。這裡的秒是橫軸上的遊戲時間，不是現實倒數；再往後的波形會被遮住。"
         },
         {
           "kind": "command",
           "action": "to_cards",
-          "hint": "進入出牌階段。"
+          "hint": "前往出牌階段，試試增加可見範圍。"
         },
         {
           "kind": "select",
           "card": "forecast",
-          "hint": "點選「預知夢」。這張牌不改高度，會增加自己能看到的未來。",
+          "hint": "點選「預知夢」，看看它會增加什麼。",
           "quiz": false
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "多看見一點未來！",
+          "hint": "預知夢會讓自己的可見範圍增加 1 秒。它不改變高度，而是把「未知」的邊界往後推，讓你多看到一段波形。",
+          "footer": ""
         },
         {
           "kind": "command",
           "action": "play",
-          "hint": "比較預覽後，按「出牌並補滿」。",
+          "hint": "按「出牌並補滿」，再看看未知邊界的位置。",
           "card": "forecast"
         },
         {
@@ -665,14 +721,29 @@
               "action": "skip"
             }
           ],
-          "hint": "對手正在按照固定劇本操作，請觀察它的出牌與換人。"
+          "hint": "先讓對手行動，再回來看看你的變化。"
+        },
+        {
+          "kind": "observe",
+          "focus": "preview_range",
+          "title": "未知的邊界，往後移了！",
+          "hint": "原本只能看見 2，現在能看見 {preview}。亮起的這一小段，就是多看到的未來！",
+          "baseline": 2
         },
         {
           "kind": "finish",
-          "hint": "可見未來範圍現在是 {preview}。手牌上限與視野這些功能效果，不會被巴掌清除。"
+          "presentation": "role_intro",
+          "title": "用功能牌，慢慢建立優勢吧！",
+          "hint": "更多手牌代表更多選擇，看得更遠也能幫助你規劃出牌。還有其他功能牌，試著在對戰中建立自己的優勢吧！",
+          "footer": "功能牌的效果不會被巴掌清除。"
         }
       ],
-      "summary": "睡衣口袋、預知夢"
+      "summary": "睡衣口袋、預知夢",
+      "template": "story",
+      "phase_hints": {
+        "action": "回到你的回合，觀察手牌或可見範圍的變化。",
+        "cards": "選擇功能牌，親自出牌建立後續優勢。"
+      }
     },
     {
       "id": "cards_time",
@@ -705,27 +776,40 @@
       },
       "steps": [
         {
-          "kind": "info",
-          "title": "間隔和終點是不同的東西",
-          "body": "快一拍縮短每次落點前進的距離；漫漫長夜把整局終點延後。這裡的時間是橫軸值，不是現實等待的秒數。",
-          "emphasis": "間隔：每次走多遠｜總長：何時結束",
-          "presentation": "story"
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "這次，來調整時間與節奏！",
+          "hint": "這段你來當打呼者。波形橫軸代表遊戲時間，不是現實倒數；時間功能牌能改變每次落點前進多遠，或改變對局何時結束。",
+          "footer": ""
+        },
+        {
+          "kind": "observe",
+          "focus": "interval",
+          "title": "每換一位玩家，就往前走一段",
+          "hint": "這裡顯示目前位置、遊戲終點與落點間隔。間隔現在是 {interval}；每換一位玩家，就沿橫軸前進這個距離。"
         },
         {
           "kind": "command",
           "action": "to_cards",
-          "hint": "先進入出牌階段。"
+          "hint": "前往出牌階段，試試改變落點間隔。"
         },
         {
           "kind": "select",
           "card": "fast",
-          "hint": "點選「快一拍」。觀察預計的下次落點位置。",
+          "hint": "點選「快一拍」，看看卡牌效果。",
           "quiz": false
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "間隔縮短，落點就更密了！",
+          "hint": "快一拍會讓雙方的落點間隔減少 0.5，最小是 0.5。它不改變波形高度，而是讓之後的落點往前走得少一點。",
+          "footer": ""
         },
         {
           "kind": "command",
           "action": "play",
-          "hint": "比較預覽後，按「出牌並補滿」。",
+          "hint": "按「出牌並補滿」，看看每次前進的間隔。",
           "card": "fast"
         },
         {
@@ -738,27 +822,42 @@
               "action": "skip"
             }
           ],
-          "hint": "對手正在按照固定劇本操作，請觀察它的出牌與換人。"
+          "hint": "先讓對手行動，再回來看看你的變化。"
         },
         {
           "kind": "observe",
-          "hint": "落點間隔已變成 {interval}；雙方每次前進的距離都變短了。"
+          "focus": "interval",
+          "title": "現在，雙方每次都前進得更少",
+          "hint": "間隔已從 1.5 變成 {interval}。每換一位玩家，現在只前進 {interval}；落點變密，也會讓雙方有更多操作機會。"
+        },
+        {
+          "kind": "observe",
+          "focus": "duration",
+          "title": "那整場對局，會走到哪裡結束？",
+          "hint": "紅線是遊戲終點，現在是 {duration}。它代表這場對局能走到的橫軸位置，不是現實時間倒數。"
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "讓這場夢，再長一點！",
+          "hint": "漫漫長夜會讓遊戲終點增加 6。出牌後會從 9 延長到 15，代表雙方都會多一些出牌與得分的機會。",
+          "footer": ""
         },
         {
           "kind": "command",
           "action": "to_cards",
-          "hint": "接著進入出牌階段，延長整局終點。"
+          "hint": "前往出牌階段，試試延長遊戲終點。"
         },
         {
           "kind": "select",
           "card": "long",
-          "hint": "點選「漫漫長夜」。出牌後注意紅色終點線與總長度。",
+          "hint": "點選「漫漫長夜」，查看它延長多少遊戲時間。",
           "quiz": false
         },
         {
           "kind": "command",
           "action": "play",
-          "hint": "比較預覽後，按「出牌並補滿」。",
+          "hint": "按「出牌並補滿」，觀察終點紅線。",
           "card": "long"
         },
         {
@@ -771,14 +870,29 @@
               "action": "skip"
             }
           ],
-          "hint": "對手正在按照固定劇本操作，請觀察它的出牌與換人。"
+          "hint": "先讓對手行動，再回來看看你的變化。"
+        },
+        {
+          "kind": "observe",
+          "focus": "duration",
+          "title": "終點，往後延長了！",
+          "hint": "終點已從 9 變成 {duration}。橫軸超過終點才會結算，延長後雙方都能繼續爭取機會。",
+          "baseline": 9
         },
         {
           "kind": "finish",
-          "hint": "總長度現在是 {duration}。改間隔會改落點位置，改總長則改變對局結束的位置。"
+          "presentation": "role_intro",
+          "title": "調整時間，也是在安排機會！",
+          "hint": "縮短間隔能讓落點更密，延長終點能讓對局繼續。記得對手也受到影響，試著安排對自己有利的節奏吧！",
+          "footer": "功能牌的效果不會被巴掌清除。"
         }
       ],
-      "summary": "快一拍、漫漫長夜"
+      "summary": "快一拍、漫漫長夜",
+      "template": "story",
+      "phase_hints": {
+        "action": "回到你的回合，觀察落點間隔與終點的位置。",
+        "cards": "選擇時間功能牌，調整前進節奏或遊戲終點。"
+      }
     },
     {
       "id": "cards_special",
@@ -789,50 +903,64 @@
         "hands": {
           "0": [
             "blackout",
-            "forecast",
+            "silence",
             "quiet"
           ],
           "1": [
-            "forecast",
-            "pocket",
-            "quiet"
+            "quiet",
+            "stagnation",
+            "forecast"
           ]
         },
         "draw_order": [
+          "stagnation",
           "ripple",
-          "swell",
+          "pocket",
           "quiet"
         ],
-        "config": {}
+        "config": {
+          "slaps": 2,
+          "slap_base": 1.04
+        }
       },
       "steps": [
         {
-          "kind": "info",
-          "title": "關燈遮住資訊，不會停止對局",
-          "body": "關燈讓對手暫時看不見波型；高度和得分判定仍正常。出牌後會切到受影響的對手視角，讓你觀察差別。",
-          "emphasis": "看不見，不代表不能行動",
-          "presentation": "story"
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "這次，試試出其不意的特殊牌！",
+          "hint": "這段你來當打呼者，親自出三種特殊牌！\n「關燈」遮住對手的波形；\n「安靜一點！」封鎖同名手牌；\n「停滯不前」讓對手下一次不向前走。",
+          "footer": ""
         },
         {
           "kind": "command",
           "action": "to_cards",
-          "hint": "進入出牌階段。"
+          "hint": "先前往出牌階段，試試「關燈」。"
         },
         {
           "kind": "select",
           "card": "blackout",
-          "hint": "點選「關燈」，然後出牌。",
+          "hint": "點選「關燈」，看看右側效果。",
           "quiz": false
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "看不見，還能繼續行動嗎？",
+          "hint": "關燈會讓對手在未來 5 秒看不見波形與高度。\n這裡的秒是橫軸上的遊戲時間，不是現實倒數。\n落點與得分判定仍然正常。",
+          "footer": ""
         },
         {
           "kind": "command",
           "action": "play",
-          "hint": "比較預覽後，按「出牌並補滿」。",
+          "hint": "按「出牌並補滿」，接著暫時查看對手的畫面。",
           "card": "blackout"
         },
         {
           "kind": "observe",
-          "hint": "現在是對手視角：波型與高度被遮住，但回合仍然可以繼續。"
+          "focus": "special_graph",
+          "title": "暫時看看，對手眼前的黑暗",
+          "hint": "現在是對手的回合。波形與高度被遮住了，但落點仍存在，也能照常行動與出牌。關燈影響的是對手的資訊。",
+          "show_opponent": true
         },
         {
           "kind": "auto",
@@ -844,11 +972,108 @@
               "action": "skip"
             }
           ],
-          "hint": "對手即使被關燈，也可以進入出牌階段並略過。"
+          "hint": "對手依劇本行動，稍後就輪到你了。"
         },
         {
           "kind": "observe",
-          "hint": "回到你的視角，仍然看得到波型，因為關燈的目標是對手。接著讓時間前進到效果結束。"
+          "presentation": "role_intro",
+          "title": "回到你這裡，波形還在！",
+          "hint": "關燈的目標是對手，你仍能看見波形。下一張試試「安靜一點！」，它不遮波形，而是限制對手能用的牌。",
+          "footer": ""
+        },
+        {
+          "kind": "command",
+          "action": "to_cards",
+          "hint": "前往出牌階段，準備封鎖對手的同名牌。"
+        },
+        {
+          "kind": "select",
+          "card": "silence",
+          "hint": "點選「安靜一點！」，先看看封鎖規則。",
+          "quiz": false
+        },
+        {
+          "kind": "observe",
+          "focus": "special_hand",
+          "title": "關鍵，是你出牌後留下的牌",
+          "hint": "這張牌打出去、補牌之前，你會留下「輕聲細語」與「停滯不前」。對手下個回合的所有同名牌都會被封鎖；補進來的牌不算封鎖依據。"
+        },
+        {
+          "kind": "command",
+          "action": "play",
+          "hint": "按「出牌並補滿」，再暫時看看對手哪些牌被封住。",
+          "card": "silence"
+        },
+        {
+          "kind": "observe",
+          "focus": "special_hand",
+          "title": "紅色叉叉，就是被封鎖的牌",
+          "hint": "這次為了演示，暫時公開對手手牌。同名的「輕聲細語」與「停滯不前」蓋上暗紅叉叉，不能選取、出牌或棄牌；「預知夢」仍能用。",
+          "show_opponent": true
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "封住一些選擇，並非整回合不能動",
+          "hint": "對手仍能使用未被封鎖的牌，也可以略過出牌。這次讓對手出「預知夢」；他的回合結束後，封鎖就會解除。",
+          "footer": ""
+        },
+        {
+          "kind": "auto",
+          "actions": [
+            {
+              "action": "to_cards"
+            },
+            {
+              "action": "play",
+              "card": "forecast"
+            }
+          ],
+          "hint": "對手依劇本行動，稍後就輪到你了。"
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "最後，讓對手留在原地！",
+          "hint": "又輪到你了。這次試試「停滯不前」！\n讓對手下一次落點停在你目前的橫軸位置。\n它不會讓對手跳過行動或出牌。",
+          "footer": ""
+        },
+        {
+          "kind": "command",
+          "action": "to_cards",
+          "hint": "前往出牌階段，試試「停滯不前」。"
+        },
+        {
+          "kind": "select",
+          "card": "stagnation",
+          "hint": "點選「停滯不前」，看看右側效果。",
+          "quiz": false
+        },
+        {
+          "kind": "observe",
+          "focus": "special_graph",
+          "title": "先記住，你現在站在哪裡",
+          "hint": "你目前的位置是 x = {position}。正常換人會向前走一個間隔；這張牌會讓對手下一次仍落在同一個 x，高度依當時的波形計算。"
+        },
+        {
+          "kind": "command",
+          "action": "play",
+          "hint": "按「出牌並補滿」，看看換人後的落點位置。",
+          "card": "stagnation"
+        },
+        {
+          "kind": "observe",
+          "focus": "special_graph",
+          "title": "換人了，橫軸位置卻沒前進！",
+          "hint": "現在輪到對手，仍然在 x = {position}。兩人的橫軸位置相同，所以落點可能重疊；這個效果只用一次，下次換人會正常前進。",
+          "show_opponent": true
+        },
+        {
+          "kind": "observe",
+          "focus": "special_hand",
+          "title": "剛才的封鎖，也已經解除了",
+          "hint": "再看一次對手手牌：上一個受封鎖的回合已結束，暗紅叉叉消失了。同時，關燈的 5 秒也已過去，對手現在能看見波形。",
+          "show_opponent": true
         },
         {
           "kind": "auto",
@@ -858,22 +1083,31 @@
             },
             {
               "action": "skip"
-            },
-            {
-              "action": "to_cards"
-            },
-            {
-              "action": "skip"
             }
           ],
-          "hint": "雙方依劇本略過，讓落點前進，觀察關燈效果到期。"
+          "hint": "對手依劇本行動，稍後就輪到你了。"
+        },
+        {
+          "kind": "observe",
+          "presentation": "role_intro",
+          "title": "繼續前進，特殊牌的影響各不相同",
+          "hint": "現在回到你，位置正常往前到了 x = {position}。關燈有持續時間，封鎖只限制對手下個回合，停滯則只改變一次落點。",
+          "footer": ""
         },
         {
           "kind": "finish",
-          "hint": "關燈已到期，雙方都能看見波型。特殊牌可以改變資訊條件，不一定直接改變波型或分數。"
+          "presentation": "role_intro",
+          "title": "用特殊牌，創造不同的機會吧！",
+          "hint": "遮住資訊、限制手牌、改變落點節奏，都可能讓戰局出現新的選擇。實際對戰時，試試搭配手中的其他牌吧！",
+          "footer": ""
         }
       ],
-      "summary": "關燈"
+      "summary": "關燈、安靜一點！、停滯不前",
+      "template": "story",
+      "phase_hints": {
+        "action": "觀察特殊牌如何改變資訊、手牌或下一次落點。",
+        "cards": "選擇這次要演示的特殊牌，先看效果再出牌。"
+      }
     }
   ]
 }

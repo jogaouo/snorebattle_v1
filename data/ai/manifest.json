@@ -6,9 +6,10 @@
     "slapper": "loose_1"
   },
   "sha256": {
-    "snorebattle/ai/policy.py": "390a044765f9ccb21b9ba44ee3c26b7cc6c66535b3d4f6ad098b48390e3a1a96",
-    "snorebattle/ai/environment.py": "aeb94ff8ac2fbbad08ca395cf0665a53b1793d36b54511ee4d252b04782fdd56",
-    "data/ai/loose_1.json": "475b8398f609d076059a5cf22d85e5dbd8f8bab046179ff9559fc9640d4529d6",
-    "data/ai/tight_0.json": "9ea836a4b612157ec0514a4a9a0cc37c21f7ea3f5a6bf98b93b7b9db1c0fde64"
-  }
+    "snorebattle/ai/policy.py": "37cd59b138399bc96fe385d51e8226aa2eb0802fe152f464ad4a8c5d45ad417b",
+    "snorebattle/ai/environment.py": "ace3c628357e8c798538a633ce2c6513a03ccff88e4f6f203c411a5856c2aba3",
+    "data/ai/loose_1.json": "c1ad374e0d376d9ceea27bcd42ec3863278a87823c4f600c1098871bf6a17d4a",
+    "data/ai/tight_0.json": "cc412e424f16046562c39ef7978055b61b4ca975bca4e9175dbb648f192b1221"
+  },
+  "maintenance": "2026-12-04 支援行動換牌與停滯落點評估，模型其他權重不變。"
 }

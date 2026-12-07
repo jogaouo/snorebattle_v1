@@ -74,12 +74,18 @@
     "id": "period",
     "name": "急促呼吸",
     "category": "波形",
-    "description": "從出牌位置接續相位，永久將基礎週期乘0.7；巴掌可清除。",
+    "description": "落點非負時，永久將基礎週期乘 0.7；負值時改為除以 0.7。從出牌位置接續相位，巴掌可清除。",
     "copies": 2,
     "effects": [
       {
         "kind": "base_period",
-        "factor": 0.7
+        "factor": 0.7,
+        "when": "landing_nonnegative"
+      },
+      {
+        "kind": "base_period",
+        "factor": 1.4285714285714286,
+        "when": "landing_negative"
       }
     ]
   },
@@ -237,16 +243,29 @@
     ]
   },
   {
-    "id": "tool",
-    "name": "安眠抱枕",
-    "category": "道具",
-    "description": "下個自己回合起可用；高度朝0移動50，可越過0，共2次。",
-    "copies": 3,
-    "effects": [],
-    "tool": {
-      "kind": "toward_zero",
-      "amount": 50,
-      "uses": 2
-    }
+    "id": "silence",
+    "name": "安靜一點！",
+    "category": "特殊",
+    "description": "依出牌後、補牌前自己剩餘手牌的牌名，封鎖對手下個回合的所有同名牌。被封鎖的牌不能選取、出牌或棄牌，回合結束後解除。",
+    "copies": 2,
+    "effects": [
+      {
+        "kind": "lock_matching",
+        "target": "opponent"
+      }
+    ]
+  },
+  {
+    "id": "stagnation",
+    "name": "停滯不前",
+    "category": "特殊",
+    "description": "對手下一次落點不向前移動，停在你目前的橫軸位置，高度依當時波形計算。只生效一次，之後恢復正常前進。",
+    "copies": 2,
+    "effects": [
+      {
+        "kind": "hold_landing",
+        "target": "opponent"
+      }
+    ]
   }
 ]

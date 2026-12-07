@@ -7,7 +7,7 @@ import json
 import math
 import random
 import uuid
-from .effects import Effect, WAVE_HANDLERS, TOOL_HANDLERS, STAT_KINDS, IMMEDIATE_KINDS
+from .effects import Effect, WAVE_HANDLERS, STAT_KINDS, IMMEDIATE_KINDS
 from .wave import Wave
 from .achievements import Achievements
 from .errors import RuleError
@@ -27,18 +27,14 @@ class Card:
     uid: int
     definition: str
 
-@dataclass
-class Tool:
-    card: Card
-    equipped_turn: int
-    remaining: int | None
 
 @dataclass
 class Player:
     hand: list = field(default_factory=list)
     score: int = 0
-    tool: Tool | None = None
     turns: int = 0
+    blocked_names: list = field(default_factory=list)
+    stay_next: bool = False
 
 def load_data(root):
     root = Path(root)
@@ -73,16 +69,14 @@ def validate(config, cards):
                 raise ValueError(f'{key}: clear_on_slap 必須為布林值')
             if kind not in WAVE_HANDLERS and kind not in STAT_KINDS and kind not in IMMEDIATE_KINDS:
                 raise ValueError(f'{key}: 未註冊效果 {kind}')
+            if kind in ('lock_matching','hold_landing') and effect.get('target') not in ('self','opponent'):
+                raise ValueError(f'{key}: 效果須指定單一玩家')
             if kind=='sin_add' and effect['period']<=0:
                 raise ValueError(f'{key}: 週期必須為正')
             if kind in ('base_amplitude','base_period') and effect['factor']<=0:
                 raise ValueError(f'{key}: 基礎倍率必須為正')
             if effect.get('duration',1)<=0:
                 raise ValueError(f'{key}: 持續時間必須為正')
-        if 'tool' in card:
-            t = card['tool']
-            if t['kind'] not in TOOL_HANDLERS or (t['uses'] is not None and t['uses']<=0):
-                raise ValueError(f'{key}: 道具能力／次數不合法')
 
 class Game:
     def __init__(self, config, catalog, save_dir=None, seed=None):
@@ -104,7 +98,6 @@ class Game:
         self.x, self.y = 0., 0.
         self.first_landing = True
         self.role_used = False
-        self.tool_used = False
         self.effects = []
         self.wave = Wave(config.get('wave_amplitude',config['amplitude']), config['period'], config.get('wave_fade',0.5))
         self.slaps_left = config['slaps']
@@ -173,10 +166,6 @@ class Game:
         return (abs(self.y)+1e-8>=self.config['amplitude'] if self.active==0
                 else self.y>0 and self.slaps_left>0)
 
-    def tool_ready(self):
-        p=self.players[self.active]
-        return (self.phase=='action' and p.tool is not None and not self.tool_used
-                and p.turns>p.tool.equipped_turn)
 
     def _require(self, condition, message):
         if not condition: raise RuleError(message)
@@ -184,13 +173,13 @@ class Game:
     def dispatch(self, command):
         self._require(command.player==self.active,'不是此玩家的操作回合')
         self._require(command.expected_revision in (None,self.revision),'操作已過期，請重新讀取狀態')
-        handlers=dict(land=self.land,score=self.score,bonus_draw=self.bonus_draw,
-                      slap=self.slap,use_tool=self.use_tool,discard_tool=self.discard_tool,
+        handlers=dict(land=self.land,score=self.score,action_exchange=self.action_exchange,
+                      slap=self.slap,
                       to_cards=self.to_cards,play=self.play,discard=self.exchange,
                       skip=self.skip,next=self.next_turn)
         self._require(command.action in handlers,'未知操作')
         # 各操作先驗證再修改；失敗操作不產生事件或消耗狀態。
-        handlers[command.action](command.card_uid) if command.action in ('play','discard') else handlers[command.action]()
+        handlers[command.action](command.card_uid) if command.action in ('play','discard','action_exchange') else handlers[command.action]()
         self.revision+=1
         self.emit('command_applied', action=command.action,actor=command.player,card_uid=command.card_uid)
 
@@ -206,7 +195,9 @@ class Game:
 
     def land(self):
         self._require(self.phase=='landing','目前不是落點階段')
-        next_x=0 if self.first_landing else self.x+self.stat('interval',self.active)
+        stationary=self.players[self.active].stay_next and not self.first_landing
+        next_x=0 if self.first_landing else self.x if stationary else self.x+self.stat('interval',self.active)
+        self.players[self.active].stay_next=False
         self.first_landing=False
         if next_x>self.stat('duration')+1e-8:
             self.finish()
@@ -214,9 +205,9 @@ class Game:
         self.x=next_x
         self.effects=[e for e in self.effects if e.end is None or e.end>self.x]
         self.y=self.wave.value(self.x)
-        self.points.append(dict(x=self.x,y=self.y,player=self.active))
+        self.points.append(dict(x=self.x,y=self.y,player=self.active,stationary=stationary))
         self.phase='action'
-        self.emit('landed',y=self.y)
+        self.emit('landed',y=self.y,stationary=stationary)
         if self.active==0 and self.config['snore_turn_score']>0:
             points=self.award_score(0,self.config['snore_turn_score'],source='snore_turn')
             if points:
@@ -228,11 +219,11 @@ class Game:
         self.role_used=True
         self.emit('snore_scored',points=points,y=self.y)
 
-    def bonus_draw(self):
-        self._require(self.active==0 and self.eligible(),'目前不能額外補牌')
-        self.draw(0,1)
+    def action_exchange(self,uid):
+        self._require(self.active==0 and self.eligible(),'目前不能行動換牌')
+        self._exchange_card(uid,'action')
         self.role_used=True
-        self.emit('bonus_draw_taken')
+        self.emit('action_exchanged')
 
     def slap(self):
         self._require(self.active==1 and self.eligible(),'落點須為正且仍有巴掌機會')
@@ -240,11 +231,6 @@ class Game:
         points=self.award_score(1,base_points,source='slap',rounding='ceil')
         self.slaps_left-=1
         self.emit('slapped',points=points,y=self.y,remaining=self.slaps_left)
-        for player,p in enumerate(self.players):
-            if p.tool:
-                self.discard.append(p.tool.card)
-                self.emit('tool_removed',player=player,card_id=p.tool.card.definition,reason='slap')
-                p.tool=None
         removed=[e for e in self.effects if e.clear_on_slap]
         self.effects=[e for e in self.effects if not e.clear_on_slap]
         self.wave.publish(self.x,self.effects)
@@ -252,37 +238,22 @@ class Game:
                   retained=[asdict(e) for e in self.effects])
         self.end_turn(0)
 
-    def use_tool(self):
-        self._require(self.tool_ready(),'道具尚未就緒或本回合已使用')
-        p=self.players[self.active]
-        tool=p.tool
-        data=self.catalog[tool.card.definition]['tool']
-        TOOL_HANDLERS[data['kind']](self,self.active,data)
-        self.tool_used=True
-        if tool.remaining is not None: tool.remaining-=1
-        self.emit('tool_used',card_id=tool.card.definition,y=self.y,remaining=tool.remaining)
-        if tool.remaining==0:
-            self.discard.append(tool.card)
-            p.tool=None
-            self.emit('tool_removed',card_id=tool.card.definition,reason='exhausted')
 
-    def discard_tool(self):
-        p=self.players[self.active]
-        self._require(self.phase=='action' and p.tool is not None,'目前沒有可棄掉的道具')
-        card=p.tool.card
-        self.discard.append(card)
-        p.tool=None
-        self.emit('tool_removed',card_id=card.definition,reason='discard')
 
     def to_cards(self):
         self._require(self.phase=='action','目前不是行動階段')
         self.phase='cards'
         self.emit('action_finished')
 
-    def find_card(self, uid):
+    def find_card(self, uid, phase='cards'):
         card=next((c for c in self.players[self.active].hand if c.uid==uid),None)
-        self._require(self.phase=='cards' and card is not None,'請在出牌階段選擇自己的手牌')
+        self._require(self.phase==phase and card is not None,'請選擇自己的手牌')
+        self._require(not self.card_locked(self.active,uid),'這張牌本回合被封鎖，不能選取、出牌或棄牌')
         return card
+
+    def card_locked(self,player,uid):
+        card=next((c for c in self.players[player].hand if c.uid==uid),None)
+        return bool(card and self.catalog[card.definition]['name'] in self.players[player].blocked_names)
 
     def make_effect(self, spec):
         """預覽與正式出牌共用同一份效果資料建構邏輯。"""
@@ -308,7 +279,7 @@ class Game:
     def preview_wave(self, card_uid):
         """純查詢：任何階段均能預覽自己手牌，不抽牌、不發事件或改規則狀態。"""
         card=next((c for c in self.players[self.active].hand if c.uid==card_uid),None)
-        if card is None:
+        if card is None or self.card_locked(self.active,card_uid):
             return None
         specs=[e for e in self.card_effects(self.catalog[card.definition]) if e['kind'] in WAVE_HANDLERS]
         if not specs:
@@ -320,6 +291,16 @@ class Game:
 
     def apply_effect(self, spec):
         target={'self':self.active,'opponent':1-self.active,'all':None}[spec.get('target','all')]
+        if spec['kind']=='hold_landing':
+            self.players[target].stay_next=True
+            self.emit('landing_held',target=target)
+            return
+        if spec['kind']=='lock_matching':
+            # play已先移除施放中的牌，且尚未補牌；不讀取或隨機抽取對手手牌。
+            names=sorted({self.catalog[c.definition]['name'] for c in self.players[self.active].hand})
+            self.players[target].blocked_names=names
+            self.emit('hand_locked',target=target,names=names)
+            return
         if spec['kind']=='reshuffle':
             count=len(self.players[target].hand)
             self.discard.extend(self.players[target].hand)
@@ -335,14 +316,11 @@ class Game:
         card=self.find_card(uid)
         definition=self.catalog[card.definition]
         p=self.players[self.active]
-        self._require('tool' not in definition or p.tool is None,'道具欄必須為空，請先在行動階段棄掉舊道具')
         selected_effects=self.card_effects(definition)
         p.hand.remove(card)
-        if 'tool' in definition:
-            p.tool=Tool(card,p.turns,definition['tool']['uses'])
         # 一般牌在結算後才進棄牌，避免重洗效果把正在使用的牌抽回。
         for effect in selected_effects: self.apply_effect(effect)
-        if 'tool' not in definition: self.discard.append(card)
+        self.discard.append(card)
         if any(e['kind'] in WAVE_HANDLERS for e in selected_effects):
             self.wave.publish(self.x,self.effects)
         self.emit('card_played',card_id=card.definition,card_uid=card.uid,landing_y=self.y,
@@ -353,12 +331,15 @@ class Game:
         else:
             self.end_turn(1-self.active)
 
-    def exchange(self,uid):
-        card=self.find_card(uid)
+    def _exchange_card(self,uid,phase):
+        card=self.find_card(uid,phase)
         self.players[self.active].hand.remove(card)
         self.discard.append(card)
         self.emit('card_discarded',card_id=card.definition,card_uid=card.uid)
         self.draw(self.active,2)
+
+    def exchange(self,uid):
+        self._exchange_card(uid,'cards')
         self.end_turn(1-self.active)
 
     def skip(self):
@@ -367,6 +348,9 @@ class Game:
         self.end_turn(1-self.active)
 
     def end_turn(self,next_player):
+        if self.players[self.active].blocked_names:
+            self.players[self.active].blocked_names=[]
+            self.emit('hand_unlocked')
         self.emit('turn_ended')
         self.active=next_player
         self.phase='handoff'
@@ -376,12 +360,16 @@ class Game:
         self._require(self.phase=='handoff','目前不是換人階段')
         self.turn+=1
         self.players[self.active].turns+=1
-        self.role_used=self.tool_used=False
+        self.role_used=False
         self.phase='landing'
         self.emit('turn_started')
         self.land()
 
     def finish(self):
+        for player,p in enumerate(self.players):
+            if p.blocked_names:
+                p.blocked_names=[]
+                self.emit('hand_unlocked',player=player)
         self.phase='ended'
         a,b=[p.score for p in self.players]
         self.emit('game_ended',scores=[a,b],winner=None if a==b else (0 if a>b else 1))
@@ -391,6 +379,8 @@ class Game:
         return dict(revision=self.revision,active=self.active,phase=self.phase,x=self.x,y=self.y,
                     scores=[p.score for p in self.players],
                     hand=[asdict(c) for c in self.players[player].hand],
+                    blocked_names=sorted({self.catalog[c.definition]['name'] for c in self.players[player].hand
+                                          if self.card_locked(player,c.uid)}),
                     opponent_hand_count=len(self.players[1-player].hand),
                     slaps_left=self.slaps_left,
                     interval=self.stat('interval',player),duration=self.stat('duration'),

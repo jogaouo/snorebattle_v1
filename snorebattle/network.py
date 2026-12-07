@@ -9,18 +9,18 @@ import select
 import socket
 import threading
 import time
-from .core import Game, Command, Card, Player, Tool, RuleError
+from .core import Game, Command, Card, Player, RuleError
 from .effects import Effect
 from .wave import Wave
 from .achievements import Achievements
 from .replay import Recorder, rules_fingerprint
 from .discovery import RoomAnnouncer
 
-PROTOCOL = 1
+PROTOCOL = 5
 PORT = 47851
 MAX_FRAME = 8*1024*1024
-ACTIONS = {'score','bonus_draw','slap','use_tool','discard_tool','to_cards','play','discard','skip'}
-STATE_FIELDS = ('id','revision','active','phase','x','y','turn','role_used','tool_used',
+ACTIONS = {'score','action_exchange','slap','to_cards','play','discard','skip'}
+STATE_FIELDS = ('id','revision','active','phase','x','y','turn','role_used',
                 'slaps_left','first_landing','card_count')
 
 
@@ -51,6 +51,7 @@ def public_events(events,player):
         if event['type']=='deck_shuffled':event.pop('order',None)
         # 玩家可先選牌預覽再得分／跳階段，選中但未出的UID仍屬私人資訊。
         if event['type']=='command_applied':event.pop('card_uid',None)
+        if event['type']=='hand_locked':event.pop('names',None)
         if event['type']=='cards_drawn' and event['player']!=player:
             event['count'] = len(event.pop('cards'))
         result.append(event)
@@ -60,7 +61,8 @@ def public_events(events,player):
 def snapshot(game,player):
     data = {key:getattr(game,key) for key in STATE_FIELDS}
     data.update(config={k:v for k,v in game.config.items() if k!='seed'},catalog=game.catalog,
-        players=[dict(score=p.score,turns=p.turns,tool=asdict(p.tool) if p.tool else None,
+        players=[dict(score=p.score,turns=p.turns,stay_next=p.stay_next,
+                      blocked_names=game.view(i)['blocked_names'] if i==player else [],
                       hand=[asdict(c) for c in p.hand] if i==player else [],hand_count=len(p.hand))
                  for i,p in enumerate(game.players)],
         draw_count=len(game.draw_pile),discard=[asdict(c) for c in game.discard],
@@ -89,9 +91,7 @@ def restore_view(data):
     g.config=data['config']; g.catalog=data['catalog']; g.seed=None; g.save_dir=None
     g.players=[]; g.hand_counts=[]
     for p in data['players']:
-        tool=p['tool']
-        if tool: tool=Tool(Card(**tool['card']),tool['equipped_turn'],tool['remaining'])
-        g.players.append(Player([Card(**c) for c in p['hand']],p['score'],tool,p['turns']))
+        g.players.append(Player(hand=[Card(**c) for c in p['hand']],score=p['score'],turns=p['turns'],blocked_names=p['blocked_names'],stay_next=p['stay_next']))
         g.hand_counts.append(p['hand_count'])
     if type(data['draw_count']) is not int or not 0<=data['draw_count']<=100000:raise ValueError('牌堆大小不合法')
     g.draw_pile=[None]*data['draw_count']; g.discard=[Card(**c) for c in data['discard']]
@@ -195,7 +195,7 @@ class RoomServer:
             if not isinstance(action,str) or action not in ACTIONS: raise RuleError('不支援的操作。')
             if type(revision) is not int or revision!=self.game.revision: raise RuleError('操作已過期，請重新操作。')
             if uid is not None and type(uid) is not int: raise RuleError('卡牌格式錯誤。')
-            if action not in ('play','discard'):uid=None
+            if action not in ('play','discard','action_exchange'):uid=None
             command=Command(p['role'],action,uid,revision)
             self.game.dispatch(command); self.recorder.append(self.game,command)
             self._state()

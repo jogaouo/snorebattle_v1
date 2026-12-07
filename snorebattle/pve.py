@@ -7,6 +7,7 @@ from .ai.policy import Policy,load_profile
 from .core import Game,Command
 from .lab_modes import install_game
 from .replay import Recorder
+from . import banners
 
 DIFFICULTIES={'beginner':'簡單','medium':'中等','expert':'困難'}
 
@@ -45,12 +46,23 @@ class PvEMode(ComputerController):
                                        profile=deepcopy(self.profile)))
         self.saved=False
         install_game(app,game)
+        self.notice_turn=game.turn
+        self.turn_notice=banners.turn_notice(game.active,human_role)
 
     def after_command(self,player,action,uid):
         self.recorder.append(self.app.game,Command(player,action,uid))
         self.recorder.data['commands'][-1]['decision']=self.agent.last_reason if player!=self.human_role else '玩家操作'
         super().after_command(player,action,uid)
+        game=self.app.game
+        if game.phase=='ended':self.turn_notice=None
+        elif game.turn!=self.notice_turn:
+            self.notice_turn=game.turn
+            self.turn_notice=banners.turn_notice(game.active,self.human_role)
         if self.app.game.phase=='ended':self.save()
+
+    def draw_turn_notice(self):
+        if not banners.active(self.turn_notice):self.turn_notice=None;return
+        banners.draw_turn(self.app,self.turn_notice)
 
     def save(self):
         if self.saved:return

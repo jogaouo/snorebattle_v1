@@ -191,3 +191,17 @@ class PvETests(unittest.TestCase):
         self.assertEqual(first,[b.choose(o) for _ in range(20)])
         self.assertTrue(all(action in o['legal'] for action in first))
         self.assertEqual(o,before)
+
+    def test_pve_turn_banner_uses_shared_renderer_without_blocking_actions(self):
+        self.app.start_pve(0);mode=self.app.lab_mode
+        self.assertEqual(mode.turn_notice['text'],'我的回合')
+        notice=mode.turn_notice
+        with patch('snorebattle.banners.draw') as draw:
+            self.now+=350;mode.draw_turn_notice()
+            self.assertEqual(draw.call_args.args[1],'我的回合')
+        self.app.command('to_cards')
+        self.assertIs(mode.turn_notice,notice)
+        self.app.command('skip')
+        self.assertEqual(mode.turn_notice['text'],'對方的回合')
+        self.now+=1000;mode.draw_turn_notice()
+        self.assertIsNone(mode.turn_notice)
