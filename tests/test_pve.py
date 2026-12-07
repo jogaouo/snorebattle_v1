@@ -33,9 +33,9 @@ class PvETests(unittest.TestCase):
         self.time.stop();pygame.quit();self.temp.cleanup()
 
     def test_public_menu_only_exposes_singleplayer_and_roles_match_frozen_profiles(self):
-        labels=[];original=self.app.button
+        labels=[];original=self.app.menu_button
         def capture(label,*args,**kwargs):labels.append(label);return original(label,*args,**kwargs)
-        with patch.object(self.app,'button',side_effect=capture):self.app.render()
+        with patch.object(self.app,'menu_button',side_effect=capture):self.app.render()
         self.assertIn('單人模式',labels)
         self.assertNotIn('開始遊戲',labels);self.assertNotIn('測試 AI ／ 回放',labels)
         self.app.request_start_game();self.assertEqual(self.app.scene,'singleplayer')
@@ -78,14 +78,65 @@ class PvETests(unittest.TestCase):
         mode.next_action=10**15
         with patch.object(self.app,'draw_hand') as hand:self.app.render();hand.assert_not_called()
         game.apply_effect(dict(kind='preview',amount=50,target='self'))
-        game.apply_effect(dict(kind='blackout',duration=5,target='opponent'))
+        game.apply_effect(dict(kind='blackout',duration=6,target='opponent'))
         self.assertEqual(self.app.view_player(),1)
         texts=[]
         with patch.object(self.app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))):self.app.render()
-        self.assertTrue(any('關燈中' in t for t in texts))
+        self.assertEqual(self.app.blackout_scope(),1)
+        self.assertFalse(any(t==f'{game.y:+.1f}' for t in texts))
         observation=observe(game)
         self.assertNotIn('opponent_hand',observation);self.assertNotIn('draw_pile',observation)
         self.assertFalse(observation['blind'])  # 電腦只受自己的效果影響。
+
+    def test_computer_under_blackout_gets_reproducible_noisy_wave_estimates(self):
+        self.app.start_pve(0)
+        game=self.app.game
+        game.active=1
+        game.apply_effect(dict(kind='blackout',duration=6,target='self'))
+        observation=observe(game)
+        repeated=observe(game)
+        self.assertTrue(observation['blind'])
+        self.assertEqual(observation['y'],repeated['y'])
+        self.assertNotAlmostEqual(observation['y'],game.y)
+        for role in ('opponent','self'):
+            x=game.x+game.stat('interval',game.active)*(1 if role=='opponent' else 2)
+            actual=game.wave.value(x)
+            estimate=observation['landings'][role]
+            self.assertIsNotNone(estimate)
+            self.assertNotAlmostEqual(estimate,actual)
+            self.assertLessEqual(abs(estimate-actual),game.config['amplitude']*.4)
+        self.assertEqual(observation['future'],[])
+        self.assertEqual(observation['previews'],{})
+        self.assertAlmostEqual(game.y,game.wave.value(game.x))
+
+    def test_player_blackout_on_computer_keeps_screen_bright_and_shows_hint(self):
+        self.app.start_pve(0)
+        game=self.app.game
+        game.active=1
+        self.app.lab_mode.next_action=10**15
+        with patch('pygame.time.get_ticks',return_value=1000), \
+             patch.object(self.app,'mouse',return_value=(20,500)):
+            self.app.render()
+            wave_rect=pygame.Rect(32,120,1216,304)
+            baseline=pygame.image.tobytes(
+                self.app.canvas.subsurface(wave_rect),'RGB')
+        game.apply_effect(dict(kind='blackout',duration=6,target='self'))
+        for active in (1,0):
+            game.active=active
+            texts=[]
+            original_text=self.app.text
+            def capture_text(text,*args,**kwargs):
+                texts.append(str(text))
+                return original_text(text,*args,**kwargs)
+            with patch('pygame.time.get_ticks',return_value=1000), \
+                 patch.object(self.app,'mouse',return_value=(20,500)), \
+                 patch.object(self.app,'text',side_effect=capture_text):
+                self.app.render()
+            self.assertIsNone(self.app.blackout_scope())
+            self.assertEqual(
+                pygame.image.tobytes(self.app.canvas.subsurface(wave_rect),'RGB'),
+                baseline)
+            self.assertIn('摸黑中...',texts)
 
     def test_achievements_only_credit_human_and_pve_toasts_are_enabled(self):
         self.app.start_pve(0);achievements=self.app.game.achievements

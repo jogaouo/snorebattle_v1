@@ -13,8 +13,8 @@ if sys.platform=='win32' and sys.version_info[:2]==(3,12):
     sys.path.insert(0,str(ROOT/'.vendor'))
 try:
     import pygame
-    from snorebattle.app import App,GOLD,PREVIEW,initial_window_size
-    from snorebattle.core import Game
+    from snorebattle.app import App,CYAN,GOLD,PREVIEW,HEIGHT,MENU_BG_TOP,MENU_BG_BOTTOM,initial_window_size
+    from snorebattle.core import Game,Card
 except ModuleNotFoundError:
     pygame=None
 
@@ -23,6 +23,7 @@ class UITests(unittest.TestCase):
     def setUp(self):
         with patch('pygame.display.get_desktop_sizes',return_value=[(1920,1080)]):
             self.app=App(ROOT)
+        self.app.catalog['ripple']['copies']=3
         self.app.game=Game(self.app.config,self.app.catalog,seed=17)
         self.app.scene='battle'
         self.app.seen_events=len(self.app.game.events)
@@ -45,11 +46,180 @@ class UITests(unittest.TestCase):
         self.assertFalse(app.screen.get_flags() & pygame.FULLSCREEN)
         app.render()
         v=app.viewport
-        click=(round(v.x+200*v.width/1280),round(v.y+355*v.height/840))
+        click=(round(v.x+640*v.width/1280),round(v.y+380*v.height/840))
         with patch('snorebattle.app.Game',side_effect=lambda config,catalog,save_dir:Game(config,catalog,seed=17)):
             app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=click))
         self.assertEqual(app.scene,'singleplayer')
         self.assertIsNone(app.game)
+
+    def test_main_menu_uses_deep_wave_palette(self):
+        app=self.app
+        app.scene='menu'
+        with patch.object(app,'mouse',return_value=(-1,-1)):
+            app.render()
+        self.assertEqual(tuple(app.canvas.get_at((640,0)))[:3],MENU_BG_TOP)
+        self.assertEqual(tuple(app.canvas.get_at((640,HEIGHT-1)))[:3],MENU_BG_BOTTOM)
+        self.assertEqual(tuple(app.canvas.get_at((430,420)))[:3],(15,23,42))
+        self.assertEqual(tuple(app.canvas.get_at((480,380)))[:3],(30,107,107))
+        self.assertEqual(tuple(app.canvas.get_at((480,460)))[:3],(30,41,59))
+        app.scene='settings'
+        app.render()
+        self.assertEqual(tuple(app.canvas.get_at((640,0)))[:3],MENU_BG_TOP)
+        self.assertEqual(tuple(app.canvas.get_at((640,HEIGHT-1)))[:3],MENU_BG_BOTTOM)
+
+    def test_shared_night_background_precedes_each_scene(self):
+        from unittest.mock import Mock
+        app=self.app
+        routes=[
+            ('menu',app,'menu'),
+            ('settings',app,'settings'),
+            ('setup',app,'settings'),
+            ('achievements',app,'achievements'),
+            ('singleplayer',app,'singleplayer'),
+            ('battle',app,'battle'),
+            ('tutorial',app,'tutorial_intro'),
+            ('lab',app.lab_menu,'draw'),
+        ]
+        for scene,owner,method in routes:
+            order=[]
+            foreground=patch.object(owner,method,
+                                    side_effect=lambda:order.append('foreground'))
+            with patch.object(app,'draw_shared_night_background',
+                              side_effect=lambda:order.append('background')),foreground:
+                app.scene=scene
+                app.render()
+            self.assertEqual(order,['background','foreground'],scene)
+
+        order=[]
+        online=Mock()
+        online.draw.side_effect=lambda:order.append('foreground')
+        with patch.object(app,'online',online), \
+             patch.object(app,'draw_shared_night_background',
+                          side_effect=lambda:order.append('background')):
+            app.scene='online'
+            app.render()
+        self.assertEqual(order,['background','foreground'])
+
+    def test_battle_dawn_background_and_stars_follow_game_progress(self):
+        app=self.app
+        duration=app.game.stat('duration')
+
+        def capture_background(progress):
+            app.scene='battle'
+            app.game.x=duration*progress
+            with patch('pygame.time.get_ticks',return_value=1200), \
+                 patch('pygame.draw.circle',wraps=pygame.draw.circle) as circles:
+                app.draw_shared_night_background()
+            star_alphas=[call.args[1][3] for call in circles.call_args_list]
+            return (tuple(app.canvas.get_at((640,0)))[:3],
+                    tuple(app.canvas.get_at((640,HEIGHT-1)))[:3],star_alphas)
+
+        night_top,night_bottom,night_stars=capture_background(0)
+        dawn_top,dawn_bottom,dawn_stars=capture_background(1)
+        self.assertEqual(night_top,MENU_BG_TOP)
+        self.assertEqual(night_bottom,MENU_BG_BOTTOM)
+        self.assertEqual(dawn_top,(59,49,84))
+        self.assertEqual(dawn_bottom,(110,59,40))
+        self.assertEqual(tuple(app.canvas.get_at((640,round((HEIGHT-1)*.58)))[:3]),
+                         (200,109,59))
+        self.assertEqual(dawn_stars,[round(alpha*.2) for alpha in night_stars])
+
+        app.game.x=duration
+        app.scene='battle'
+        with patch('pygame.draw.circle'):
+            app.draw_shared_night_background()
+        moon_region=tuple(app.canvas.get_at((1028,162)))[:3]
+        moon_free_region=tuple(app.canvas.get_at((640,162)))[:3]
+        self.assertEqual(moon_region,moon_free_region)
+        app.scene='menu'
+        with patch('pygame.draw.circle'):
+            app.draw_shared_night_background()
+        self.assertEqual(tuple(app.canvas.get_at((640,0)))[:3],MENU_BG_TOP)
+
+    def test_main_menu_uses_cached_polygon_glyphs_without_font_rendering(self):
+        app=self.app
+        self.assertIsNotNone(app.menu_moon_image)
+        self.assertEqual(app.menu_moon_image.get_size(),(105,105))
+        self.assertEqual(app.menu_moon_image.get_at((62,43)).a,0)
+        self.assertNotIn('title_logo',app.assets.images)
+        self.assertEqual(set(app.menu_title_glyphs),set('SNOREBATL'))
+        self.assertEqual(app.menu_title_glyphs['O'].get_size(),(54,124))
+        self.assertEqual(app.menu_title_glyphs['O'].get_at((27,62)).a,0)
+        self.assertEqual(app.menu_title_glyphs['R'].get_at((27,40)).a,0)
+        self.assertEqual(app.menu_title_glyphs['B'].get_at((27,40)).a,0)
+        self.assertEqual(app.menu_title_glyphs['B'].get_at((27,84)).a,0)
+        self.assertEqual(app.menu_title_glyphs['A'].get_at((27,45)).a,0)
+        angles=[entry['angle'] for entry in app.menu_title_layout]
+        self.assertTrue(all(-1<=angle<=1 for angle in angles))
+        self.assertTrue(all(angles[i]*angles[i+1]<0 for i in range(len(angles)-1)))
+        self.assertLessEqual(abs(max(entry['x']+54 for entry in app.menu_title_layout)
+                                 -min(entry['x'] for entry in app.menu_title_layout)-640),1)
+        self.assertEqual(app.menu_title_layout[5]['x']
+                         -(app.menu_title_layout[4]['x']+54),36)
+        self.assertTrue(all(-1<=entry['y_offset']<=1 for entry in app.menu_title_layout))
+        with patch.object(app.assets,'font',side_effect=AssertionError('title used a font')):
+            app.draw_menu_title()
+        app.scene='menu'
+        app.menu_z_spawn_at=10**9
+        with patch.object(app,'mouse',return_value=(-1,-1)):
+            app.render()
+        self.assertEqual(len(app.buttons),5)
+        self.assertEqual([rect.y for rect,_ in app.buttons],[354,432,510,588,666])
+        self.assertTrue(all(rect.x==454 and rect.width==371 and rect.height==56
+                            for rect,_ in app.buttons))
+
+    def test_moon_asset_is_generated_and_black_background_is_removed(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'assets'/'images'/'moon.png'
+            generated=App.create_menu_moon_asset(path)
+            self.assertEqual(generated.get_size(),(160,160))
+            self.assertEqual(generated.get_at((95,65)).a,0)
+            self.assertEqual(generated.get_at((28,80)).a,255)
+
+            black=pygame.Surface((4,4),pygame.SRCALPHA)
+            black.fill((0,0,0,255))
+            black.set_at((1,1),(64,128,192,255))
+            pygame.image.save(black,str(path))
+            cleaned=App.load_menu_moon_asset(path)
+            self.assertEqual(cleaned.get_at((0,0)).a,0)
+            self.assertEqual(cleaned.get_at((1,1)),pygame.Color(64,128,192,192))
+
+    def test_menu_z_particles_spawn_and_expire(self):
+        app=self.app
+        app.menu_z_particles=[]
+        app.menu_title_wave_times=[]
+        app.menu_z_spawn_at=1000
+        with patch('pygame.time.get_ticks',return_value=1000):
+            app.draw_menu_z_particles()
+        self.assertEqual(len(app.menu_z_particles),1)
+        self.assertEqual(app.menu_title_wave_times,[1000])
+        self.assertGreaterEqual(app.menu_z_spawn_at,1600)
+        self.assertLessEqual(app.menu_z_spawn_at,1800)
+        particle=app.menu_z_particles[0]
+        start_x,start_y=particle['start']
+        self.assertTrue(.78*1280<=start_x<=.92*1280)
+        self.assertTrue(.72*840<=start_y<=.88*840)
+        target_x,target_y=particle['target']
+        if target_x<.5*1280:
+            self.assertTrue(.05*1280<=target_x<=.32*1280)
+            self.assertTrue(.08*840<=target_y<=.65*840)
+        else:
+            self.assertTrue(.62*1280<=target_x<=.95*1280)
+            self.assertTrue(.05*840<=target_y<=.38*840)
+
+        app.menu_z_spawn_at=100000
+        expiry=int(particle['born']+particle['duration'])+1
+        with patch('pygame.time.get_ticks',return_value=expiry):
+            app.draw_menu_z_particles()
+        self.assertEqual(app.menu_z_particles,[])
+
+    def test_menu_z_shape_is_drawn_without_a_font(self):
+        with patch.object(self.app.assets,'font',side_effect=AssertionError('font rendering used')):
+            shape=self.app.draw_menu_z_polygon(120,12)
+        self.assertTrue(shape.get_flags() & pygame.SRCALPHA)
+        self.assertGreater(pygame.mask.from_surface(shape).count(),0)
+        self.assertEqual(shape.get_at((0,0)).a,0)
 
     def test_audio_volume_persists_separately_and_card_plays_once_on_success(self):
         import json,shutil,tempfile
@@ -75,6 +245,27 @@ class UITests(unittest.TestCase):
             app.command('to_cards')
             app.select(app.game.players[0].hand[0].uid)
             app.command('play')
+            sound.assert_called_once_with('card')
+
+    def test_score_sound_plays_only_when_points_are_gained(self):
+        app=self.app
+        self.assertIn('score',app.assets.sounds)
+        g=app.game
+        with patch.object(app.assets,'sound') as sound:
+            g.events.append({'type':'snore_scored','points':10})
+            app.events()
+            sound.assert_called_once_with('score')
+            sound.reset_mock()
+            g.events.append({'type':'snore_turn_scored','points':1})
+            app.events()
+            sound.assert_not_called()  # 每回合自動得分保持安靜。
+            g.events.append({'type':'slapped','points':3,'y':20,'remaining':2})
+            app.events()
+            self.assertEqual([c.args[0] for c in sound.call_args_list],['slap','score'])
+            sound.reset_mock()
+            g.events.append({'type':'snore_scored','points':0})
+            g.events.append({'type':'card_played'})
+            app.events()
             sound.assert_called_once_with('card')
 
     def test_clicking_hand_plays_selection_sound_once_and_deselect_is_silent(self):
@@ -114,9 +305,10 @@ class UITests(unittest.TestCase):
         fake_sound.play.assert_called_once()
 
     def test_initial_action_and_center_marker(self):
+        self.app.game.y=0
         self.app.render()
         self.assertEqual(self.app.game.phase,'action')
-        self.assertEqual(tuple(self.app.canvas.get_at((640,160)))[:3],GOLD)
+        self.assertEqual(tuple(self.app.canvas.get_at((642,284)))[:3],GOLD)
 
     def test_automatic_landing_eased_camera_and_input_lock(self):
         app=self.app
@@ -157,7 +349,7 @@ class UITests(unittest.TestCase):
         app.render()
         def preview_pixel_count():
             return sum(tuple(app.canvas.get_at((x,y)))[:3]==PREVIEW
-                       for x in range(641,805) for y in range(150,389))
+                       for x in range(641,805) for y in range(168,400))
         self.assertGreater(preview_pixel_count(),20)
         cached=app.selected_wave_preview()
         self.assertIs(cached,app.selected_wave_preview())
@@ -171,15 +363,211 @@ class UITests(unittest.TestCase):
 
     def test_blackout_hides_both_wave_lines(self):
         app=self.app; g=app.game
-        card=next(c for c in g.draw_pile+g.players[0].hand if c.definition=='ripple')
+        card=next((c for c in g.draw_pile+g.players[0].hand
+                   if c.definition=='ripple'),None)
+        if card is None:
+            card=Card(g.card_count+1,'ripple')
+            g.players[0].hand.append(card)
         if card in g.draw_pile:
             g.draw_pile.remove(card); g.players[0].hand.append(card)
         app.select(card.uid)
-        g.apply_effect(dict(kind='blackout',duration=5,target='self'))
+        g.apply_effect(dict(kind='blackout',duration=6,target='self'))
+        draw_line=pygame.draw.line
+        with patch('pygame.draw.line',wraps=draw_line) as line_calls:
+            app.draw_graph()
+        graph_lines=[call for call in line_calls.call_args_list
+                     if call[0][0] is app.canvas]
+        self.assertEqual(graph_lines,[])
         app.render()
         count=sum(tuple(app.canvas.get_at((x,y)))[:3]==PREVIEW
-                  for x in range(641,805) for y in range(150,389))
+                  for x in range(641,805) for y in range(168,400))
         self.assertEqual(count,0)
+
+    def test_blackout_card_duration_and_description_keep_five_seconds(self):
+        card=self.app.catalog['blackout']
+        self.assertEqual(card['effects'][0]['duration'],5)
+        self.assertEqual(
+            card['description'],
+            '對手在未來 5 秒陷入關燈黑暗，僅能靠微光摸黑查看；數值判定仍正常。')
+
+    def test_blackout_covers_header_and_spotlight_cannot_reveal_wave(self):
+        app=self.app
+        app.render()
+        baseline=app.canvas.copy()
+        app.game.apply_effect(dict(kind='blackout',duration=6,target='self'))
+        texts=[]
+        original_text=app.text
+        def capture_text(text,*args,**kwargs):
+            texts.append(str(text))
+            return original_text(text,*args,**kwargs)
+        with patch.object(app,'mouse',return_value=(640,300)), \
+             patch.object(app,'text',side_effect=capture_text):
+            app.canvas=baseline.copy()
+            app.draw_blackout_overlay()
+        wave_dark=app.canvas.get_at((800,300))
+        top_dark=app.canvas.get_at((50,30))
+        self.assertLess(sum(wave_dark[:3]),sum(baseline.get_at((800,300))[:3]))
+        self.assertLess(sum(top_dark[:3]),sum(baseline.get_at((50,30))[:3]))
+        self.assertFalse(any(text.startswith('關燈中') for text in texts))
+        self.assertFalse(any('剩餘' in text for text in texts))
+        with patch.object(app,'mouse',return_value=(50,30)):
+            app.canvas=baseline.copy()
+            app.draw_blackout_overlay()
+        top_lit=app.canvas.get_at((50,30))
+        self.assertGreater(sum(top_lit[:3]),sum(top_dark[:3])+50)
+        button_text,button_rect=next(
+            (rendered,rect) for rendered,rect in app.button_texts
+            if rect.top<75)
+        text_rect=button_text.get_rect(center=button_rect.center)
+        with patch.object(app,'mouse',return_value=(640,300)):
+            app.canvas=baseline.copy()
+            app.draw_blackout_overlay()
+        dark_text=app.canvas.subsurface(text_rect)
+        dark_text_sum=sum(sum(dark_text.get_at((x,y))[:3])
+                          for x in range(dark_text.get_width())
+                          for y in range(dark_text.get_height()))
+        with patch.object(app,'mouse',return_value=button_rect.center):
+            app.canvas=baseline.copy()
+            app.draw_blackout_overlay()
+        lit_text=app.canvas.subsurface(text_rect)
+        lit_text_sum=sum(sum(lit_text.get_at((x,y))[:3])
+                         for x in range(lit_text.get_width())
+                         for y in range(lit_text.get_height()))
+        self.assertGreater(lit_text_sum,dark_text_sum+100)
+
+    def test_blackout_keeps_card_description_and_preserves_spotlight_mask(self):
+        app=self.app
+        card=app.game.players[0].hand[0]
+        app.select(card.uid)
+        app.render()
+        card_center=app._hand_card_rects[card.uid].center
+        app.game.apply_effect(dict(kind='blackout',duration=6,target='self'))
+        description=app.game.catalog[card.definition]['description']
+        original_text=app.text
+        texts=[]
+        def capture_text(text,*args,**kwargs):
+            texts.append(str(text))
+            return original_text(text,*args,**kwargs)
+        with patch.object(app,'mouse',return_value=(640,300)), \
+             patch.object(app,'text',side_effect=capture_text):
+            app.render()
+        for line in app.description_lines(description)[:6]:self.assertIn(line,texts)
+        self.assertNotIn('?',texts)
+        title_rect=app._hand_card_rects[card.uid]
+        title_area=pygame.Rect(
+            title_rect.centerx-50,title_rect.centery-20,100,40)
+        title_pixels=app.canvas.subsurface(title_area)
+        hidden_title_pixels=sum(
+            max(title_pixels.get_at((x,y))[:3])>80
+            for x in range(title_pixels.get_width())
+            for y in range(title_pixels.get_height()))
+        self.assertEqual(hidden_title_pixels,0)
+        texts.clear()
+        with patch.object(app,'mouse',return_value=card_center), \
+             patch.object(app,'text',side_effect=capture_text):
+            app.render()
+        for line in app.description_lines(description)[:6]:self.assertIn(line,texts)
+        self.assertNotIn('?',texts)
+        self.assertTrue(any(text==app.game.catalog[card.definition]['name']
+                            for text in texts))
+        revealed_title=app.canvas.subsurface(title_area)
+        self.assertGreater(
+            sum(max(revealed_title.get_at((x,y))[:3])>80
+                for x in range(revealed_title.get_width())
+                for y in range(revealed_title.get_height())),0)
+
+    def test_battle_graph_layout_and_moon_follow_live_duration(self):
+        app=self.app
+        inner=pygame.Rect(50,168,1180,232)
+        self.assertEqual(app.battle_moon_image.get_size(),(68,68))
+        with patch.object(app,'translucent_rect',wraps=app.translucent_rect) as layer:
+            app.draw_graph()
+        self.assertEqual(layer.call_args_list[0].args,
+                         (pygame.Rect(32,120,1216,304),(25,37,60),115,14))
+        app.game.x=5
+        with patch.object(app.game,'stat',return_value=10):
+            self.assertEqual(app._battle_moon_position(inner),(640,113))
+        with patch.object(app.game,'stat',return_value=20):
+            self.assertEqual(app._battle_moon_position(inner),(924,179))
+            app.game.x=30
+            self.assertEqual(app._battle_moon_position(inner),(72,378))
+            app.game.x=-1
+            self.assertEqual(app._battle_moon_position(inner),(1208,378))
+        with patch.object(app.game,'stat',return_value=0):
+            self.assertEqual(app._battle_moon_position(inner),(1208,378))
+            app.game.x=1
+            self.assertEqual(app._battle_moon_position(inner),(1208,378))
+
+    def test_unknown_cloud_uses_cached_multilayer_mist_and_no_label(self):
+        app=self.app
+        unknown=pygame.Rect(800,168,430,232)
+        app.canvas.fill((10,20,30))
+        with patch('pygame.draw.ellipse',wraps=pygame.draw.ellipse) as ellipses, \
+             patch('pygame.draw.rect',wraps=pygame.draw.rect) as rects, \
+             patch('pygame.draw.polygon',wraps=pygame.draw.polygon) as polygons, \
+             patch('pygame.mask.from_surface',wraps=pygame.mask.from_surface) as masks, \
+             patch('pygame.draw.circle',wraps=pygame.draw.circle) as circles, \
+             patch('pygame.transform.smoothscale',wraps=pygame.transform.smoothscale) as smoothscale, \
+             patch.object(app,'text') as text:
+            app.draw_unknown_cloud(unknown)
+            initial_scale_count=smoothscale.call_count
+            moved_unknown=pygame.Rect(810,178,430,232)
+            app.draw_unknown_cloud(moved_unknown)
+        self.assertEqual(masks.call_count,1)
+        self.assertEqual(polygons.call_count,0)
+        shape_surface=masks.call_args.args[0]
+        self.assertEqual(shape_surface.get_size(),(unknown.width+270,unknown.height+270))
+        self.assertTrue(shape_surface.get_flags() & pygame.SRCALPHA)
+        self.assertEqual(len(ellipses.call_args_list),9)
+        self.assertEqual(ellipses.call_args_list[0].args[1],(255,255,255,255))
+        self.assertEqual(len(rects.call_args_list),1)
+        self.assertEqual(rects.call_args_list[0].args[1],(255,255,255,255))
+        self.assertEqual([call.args[2].size for call in ellipses.call_args_list[6:]],
+                         [(28,28),(20,20),(14,14)])
+        self.assertEqual(circles.call_count,0)
+        self.assertGreater(min(app.canvas.get_at((1015,340))[:3]),180)
+        cloud_key,pad,cloud_surf=app._unknown_cloud_cache
+        self.assertEqual(pad,135)
+        self.assertIn('multilayer-mist-v2',cloud_key)
+        self.assertEqual(cloud_surf.get_size(),(unknown.width+270,unknown.height+270))
+        self.assertEqual(cloud_surf.get_at((0,0)).a,0)
+        text.assert_not_called()
+        self.assertEqual(smoothscale.call_count,initial_scale_count)
+        for bubble_center in [(1165,428),(1248,470),(1248,525)]:
+            self.assertGreater(min(app.canvas.get_at(bubble_center)[:3]),120)
+
+    def test_dream_sheep_animates_within_cloud_center(self):
+        app=self.app
+        unknown=pygame.Rect(800,168,430,232)
+
+        def capture_frame(ticks):
+            app.canvas.fill((10,20,30))
+            with patch('pygame.time.get_ticks',return_value=ticks):
+                app.draw_unknown_cloud(unknown)
+            center=(round(unknown.x+unknown.width*.52),
+                    round(unknown.y+unknown.height*.52))
+            region=pygame.Rect(center[0]-90,center[1]-55,180,110)
+            return app.canvas.subsurface(region).copy()
+
+        ground_frame=capture_frame(900)
+        jump_frame=capture_frame(1170)
+        changed_pixels=sum(
+            ground_frame.get_at((x,y))!=jump_frame.get_at((x,y))
+            for x in range(ground_frame.get_width())
+            for y in range(ground_frame.get_height())
+        )
+        self.assertGreater(changed_pixels,100)
+
+    def test_three_enlarged_sheep_are_phase_offset(self):
+        app=self.app
+        self.assertEqual(app._dream_sheep_ground.get_size(),(106,80))
+        self.assertEqual(app._dream_sheep_jumping.get_size(),(106,80))
+        with patch('pygame.time.get_ticks',return_value=0), \
+             patch('pygame.transform.rotate',wraps=pygame.transform.rotate) as rotate:
+            app.draw_unknown_cloud(pygame.Rect(800,168,430,232))
+        self.assertEqual(rotate.call_count,3)
+        self.assertEqual([round(call.args[1]) for call in rotate.call_args_list],
+                         [10,-5,-5])
 
 
     def test_hud_and_on_screen_log_do_not_reveal_height(self):
@@ -216,7 +604,7 @@ class UITests(unittest.TestCase):
 
 
     def test_extra_hand_card_peeks_and_can_be_revealed(self):
-        from snorebattle.app import PANEL,BG
+        from snorebattle.app import PANEL
         app=self.app; g=app.game
         g.draw(0,6-len(g.players[0].hand))
         fifth=g.players[0].hand[4]
@@ -227,16 +615,16 @@ class UITests(unittest.TestCase):
         self.assertEqual(app.hand_offset,1)
         app.hand_offset=len(g.players[0].hand)-4
         app.render()
-        self.assertEqual(tuple(app.canvas.get_at((800,600)))[:3],BG)
+        self.assertNotEqual(tuple(app.canvas.get_at((800,600)))[:3],PANEL)
         self.assertTrue(all(rect.right<=815 for rect,fn in app.buttons if rect.top==576))
 
 
     def test_hand_peeks_both_sides_and_left_click_reveals(self):
-        from snorebattle.app import PANEL,BG
+        from snorebattle.app import PANEL
         app=self.app; g=app.game
         g.draw(0,8-len(g.players[0].hand))
         app.render()
-        self.assertEqual(tuple(app.canvas.get_at((215,600)))[:3],BG)
+        self.assertNotEqual(tuple(app.canvas.get_at((215,600)))[:3],PANEL)
         self.assertEqual(tuple(app.canvas.get_at((800,600)))[:3],PANEL)
         app.hand_offset=2; app.render()
         self.assertEqual(tuple(app.canvas.get_at((215,600)))[:3],PANEL)
@@ -247,7 +635,7 @@ class UITests(unittest.TestCase):
         self.assertEqual(app.hand_offset,1)
         app.hand_offset=len(g.players[0].hand)-4; app.render()
         self.assertEqual(tuple(app.canvas.get_at((215,600)))[:3],PANEL)
-        self.assertEqual(tuple(app.canvas.get_at((800,600)))[:3],BG)
+        self.assertNotEqual(tuple(app.canvas.get_at((800,600)))[:3],PANEL)
         self.assertTrue(all(rect.left>=205 and rect.right<=815
                             for rect,fn in app.buttons if rect.top==576))
 
@@ -267,7 +655,7 @@ class UITests(unittest.TestCase):
         self.assertFalse(any('正閾值' in text for text in texts))
 
 
-    def test_height_label_is_near_marker_and_hidden_by_blackout(self):
+    def test_wave_labels_are_not_drawn_during_blackout(self):
         app=self.app
         labels=[]
         with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:labels.append((str(text),args))):
@@ -275,13 +663,16 @@ class UITests(unittest.TestCase):
         matches=[args for text,args in labels if text=='+0.0']
         self.assertEqual(len(matches),1)
         self.assertLess(matches[0][0]+app.assets.font(17).size('+0.0')[0],640)
-        self.assertGreaterEqual(matches[0][1],149)
-        self.assertLess(matches[0][1],389)
-        app.game.apply_effect(dict(kind='blackout',duration=5,target='self'))
+        self.assertGreaterEqual(matches[0][1],168)
+        self.assertLess(matches[0][1],400)
+        app.game.apply_effect(dict(kind='blackout',duration=6,target='self'))
         labels.clear()
         with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:labels.append((str(text),args))):
-            app.render()
+            app.draw_graph()
         self.assertFalse(any(text=='+0.0' for text,args in labels))
+        self.assertFalse(any(text=='0' or text.isdigit() for text,args in labels))
+        self.assertFalse(any(text.startswith('+') and text!='+0.0'
+                             for text,args in labels))
 
 
 

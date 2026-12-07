@@ -489,7 +489,12 @@ class TutorialTests(unittest.TestCase):
         self.assertEqual(self.app.game.active,1);self.assertTrue(self.app.game.stat('blackout',1))
         texts=[]
         with patch.object(self.app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))):self.app.render()
-        self.assertTrue(any('關燈中' in text for text in texts))
+        self.assertEqual(self.app.blackout_scope(),1)
+        self.assertFalse(any(text==f'{self.app.game.y:+.1f}' for text in texts))
+        order=[]
+        with patch.object(self.app,'draw_blackout_overlay',side_effect=lambda:order.append('blackout')), patch.object(t,'draw_overlay',side_effect=lambda:order.append('tutorial')):
+            self.app.render()
+        self.assertEqual(order,['blackout','tutorial'])
         t.acknowledge();self.drive()
         self.assertEqual(self.app.game.stat('blackout',1),0)
         self.assert_isolated()

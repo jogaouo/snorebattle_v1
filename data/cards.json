@@ -232,7 +232,7 @@
     "id": "blackout",
     "name": "關燈",
     "category": "特殊",
-    "description": "對手在未來 5 秒無法看見波形；數值判定仍正常。",
+    "description": "對手在未來 5 秒陷入關燈黑暗，僅能靠微光摸黑查看；數值判定仍正常。",
     "copies": 2,
     "effects": [
       {
