@@ -5,6 +5,7 @@ import math
 import os
 import pygame
 from .assets import Assets
+from . import glide
 from .core import Game,Command,RuleError,ROLES,load_data
 from .scoring import slap_points
 from .achievements import Achievements,DEFINITIONS
@@ -17,6 +18,8 @@ TEXT=(231,238,249); MUTED=(151,169,194); CYAN=(89,216,211)
 CORAL=(255,146,124); GOLD=(247,204,113); PREVIEW=(220,159,255)
 CATEGORIES={'波形':CYAN,'功能':(146,180,255),'特殊':(200,157,247),'道具':GOLD}
 PHASES={'landing':'落點','action':'行動','cards':'出牌','handoff':'換人','ended':'結算'}
+SCORE_EVENTS=('snore_scored','slapped')  # 打呼者每回合自動得分不播放得分音效
+# 出牌後鏡頭移到新落點時播 6 聲和諧的嘟嘟，表達沿途波形整體往上或往下的趨勢（細節見 glide.py）
 EVENT_NAMES={'card_played':'出牌','card_discarded':'棄牌','landed':'落點','slapped':'打巴掌',
  'snore_turn_scored':'打呼回合得分','snore_scored':'打呼得分','tool_used':'使用道具','deck_shuffled':'洗牌',
  'effects_cleared':'清除可重置效果','cards_drawn':'抽牌','turn_started':'回合開始',
@@ -30,7 +33,11 @@ def initial_window_size(desktop):
 
 class App:
     def __init__(self,root):
+        # 較大的音訊緩衝（約 46ms）：電腦一時忙碌時背景音樂也不會斷掉
+        pygame.mixer.pre_init(44100,-16,2,2048)
         pygame.init()
+        # 足夠的同時發聲數：對局中按鈕聲、出牌聲、得分聲疊在一起時，按鈕聲也不會被擠掉
+        if pygame.mixer.get_init() and pygame.mixer.get_num_channels()<16: pygame.mixer.set_num_channels(16)
         self.root=Path(root)
         os.environ.setdefault('SDL_VIDEO_CENTERED','1')
         desktop=pygame.display.get_desktop_sizes()[0]
@@ -38,20 +45,20 @@ class App:
         pygame.display.set_caption('Snore Battle｜打呼卡牌對戰 · 基礎版')
         self.canvas=pygame.Surface((WIDTH,HEIGHT))
         self.assets=Assets(root)
-        self.preferences={'sfx_volume':.7,'tutorial_done':False,'tutorial_completed':[]}
+        self.preferences={'sfx_volume':.7,'music_volume':.35,'tutorial_done':False}
         try:
             saved_preferences=json.loads((self.root/'saves/preferences.json').read_text(encoding='utf-8'))
             volume=saved_preferences.get('sfx_volume',.7)
             if not isinstance(volume,bool) and isinstance(volume,(int,float)) and math.isfinite(volume):
                 self.preferences['sfx_volume']=max(0.0,min(1.0,volume))
+            volume=saved_preferences.get('music_volume',.35)
+            if not isinstance(volume,bool) and isinstance(volume,(int,float)) and math.isfinite(volume):
+                self.preferences['music_volume']=max(0.0,min(1.0,volume))
             self.preferences['tutorial_done']=saved_preferences.get('tutorial_done') is True
-            completed=saved_preferences.get('tutorial_completed',[])
-            if isinstance(completed,list):
-                self.preferences['tutorial_completed']=list(dict.fromkeys(x for x in completed if isinstance(x,str)))
         except (OSError,ValueError,TypeError,AttributeError): pass
         self.assets.set_sfx_volume(self.preferences['sfx_volume'])
+        self.assets.set_music_volume(self.preferences['music_volume'])
         self.settings_tab='audio'
-        self.pve_difficulty='medium'
         self.config,self.catalog=load_data(root)
         settings=self.root/'saves/settings.json'
         if settings.exists():
@@ -62,10 +69,8 @@ class App:
                     if key in self.catalog: self.catalog[key]['copies']=max(0,int(count))
             except (ValueError,KeyError,TypeError): pass
         self.config.pop('slap_divisor',None)
-        self.config['amplitude']=50
         self.scene='menu'
         self.lab_mode=None
-        self.online=None
         self.tutorial=None
         self.lab_menu=LabMenu(self)
         self.game=None
@@ -110,10 +115,8 @@ class App:
         pygame.draw.rect(self.canvas,color,rect,border_radius=radius)
 
     def button(self,label,rect,fn,enabled=True,accent=False):
-        interactive=enabled
         if self.tutorial and self.scene=='battle':
-            interactive=enabled and self.tutorial.button_enabled(label)
-            enabled=enabled and (self.tutorial.button_enabled(label) or self.tutorial.illustrate_button(label))
+            enabled=enabled and self.tutorial.button_enabled(label)
         rect=pygame.Rect(rect)
         mouse=self.mouse()
         color=(48,100,108) if accent else (43,59,85)
@@ -123,7 +126,12 @@ class App:
         font=self.assets.font(18)
         rendered=font.render(label,True,TEXT if enabled else (92,108,131))
         self.canvas.blit(rendered,rendered.get_rect(center=rect.center))
-        if interactive: self.buttons.append((rect,fn))
+        if enabled: self.buttons.append((rect,lambda fn=fn:self.press(fn)))
+
+    def press(self,fn):
+        # 所有透過 button() 畫出的按鈕，按下時先播放按鈕音效，再執行動作。
+        self.assets.sound('click')
+        fn()
 
     def mouse(self):
         x,y=pygame.mouse.get_pos()
@@ -136,9 +144,6 @@ class App:
 
     def command(self,action):
         g=self.game
-        if self.online:
-            if not self.camera_moving():self.online.command(action)
-            return
         if self.camera_moving():
             return
         if self.lab_mode and (self.lab_mode.kind=='replay' or
@@ -175,70 +180,39 @@ class App:
         self.camera_x=self.camera_from+(self.camera_target-self.camera_from)*weight
 
     def events(self):
+        played=False  # 出牌後的自動落點才播嘟嘟聲；換牌、略過不播
         for event in self.game.events[self.seen_events:]:
+            if event['type']=='card_played': played=True
+            elif event['type']=='landed' and played:
+                self.play_wave_glide()
+                played=False
             if event['type']=='slapped':
                 self.assets.sound('slap')
                 self.flash_until=pygame.time.get_ticks()+650
             elif event['type']=='card_played': self.assets.sound('card')
             elif event['type']=='tool_used': self.assets.sound('tool')
+            if event['type'] in SCORE_EVENTS and event.get('points',0)>0:
+                self.assets.sound('score')
         self.seen_events=len(self.game.events)
         if self.game.achievements.new:
-            if (self.lab_mode is None or self.lab_mode.kind=='pve') and self.tutorial is None:
+            if self.lab_mode is None and self.tutorial is None:
                 self.notify('成就解鎖：'+'、'.join(self.game.achievements.new))
             self.game.achievements.new.clear()
 
-    def request_online(self):
-        from .online import Online
-        if self.online:self.online.close()
-        self.tutorial=None;self.lab_mode=None;self.game=None
-        self.online=Online(self);self.scene='online';self.log_open=False
+    def play_wave_glide(self):
+        """沿鏡頭這次要走的路徑取波形高度，合成出同步的嘟嘟聲。"""
+        if abs(self.camera_target-self.camera_from)<=1e-9: return
+        duration=max(1,self.camera_duration)/1000
+        heights=glide.camera_path(self.game.wave.value,self.camera_from,self.camera_target,duration)
+        self.assets.play_glide(heights,duration)
 
     def request_start_game(self):
-        self.tutorial=None;self.lab_mode=None;self.game=None
-        self.set_scene('singleplayer')
-
-    def request_pve(self,human_role):
-        self.start_pve(human_role)
-
-    def start_pve(self,human_role,difficulty=None):
-        from .pve import start_pve
-        self.tutorial=None;self.lab_mode=None;self.game=None
-        self.scene='singleplayer'
-        try:start_pve(self,human_role,difficulty or self.pve_difficulty)
-        except (OSError,ValueError,KeyError) as error:self.notify('無法開始單人模式：'+str(error))
+        if self.preferences.get('tutorial_done',False):self.start_game()
+        else:self.start_tutorial()
 
     def start_tutorial(self):
         from .tutorial import Tutorial
-        try:self.tutorial=Tutorial(self)
-        except (OSError,ValueError,KeyError) as error:self.notify('無法載入教學：'+str(error))
-
-    def set_pve_difficulty(self,difficulty):
-        if difficulty in ('beginner','medium'):self.pve_difficulty=difficulty
-
-    def singleplayer(self):
-        from .pve import DIFFICULTIES
-        level=DIFFICULTIES[self.pve_difficulty]
-        self.text('單人模式',65,55,38,CYAN)
-        self.text('選擇難度',68,115,23,GOLD)
-        for i,(key,label) in enumerate(DIFFICULTIES.items()):
-            self.button(label if key!='expert' else '困難 · 尚未開放',(65+i*390,155,360,56),
-                        lambda k=key:self.set_pve_difficulty(k),enabled=key!='expert',accent=self.pve_difficulty==key)
-        beginner=self.pve_difficulty=='beginner'
-        options=[(0,'我當打呼者','電腦：打巴掌者｜'+level,
-                  '在得分區域累積分數，透過出牌安排未來落點。',
-                  '對手會在一般高點出手，不刻意等待極高分。' if beginner else '對手會累積波型，等待高點出手。'),
-                 (1,'我當打巴掌者','電腦：打呼者｜'+level,
-                  '透過出牌創造高點，把握有限的巴掌機會。',
-                  '對手以簡單出牌為主，較少連續壓制。' if beginner else '對手會控制危險波型，壓縮出手機會。')]
-        for role,title,opponent,description,strategy in options:
-            x=65+role*590
-            self.panel((x,255,555,370))
-            self.text(title,x+25,280,29,CYAN if role==0 else CORAL)
-            self.text(opponent,x+25,340,21,GOLD)
-            self.wrap(description,x+25,390,505,21)
-            self.wrap(strategy,x+25,450,505,18,MUTED)
-            self.button('開始單人對戰',(x+25,540,505,55),lambda r=role:self.request_pve(r),accent=True)
-        self.button('返回主選單',(65,740,240,48),lambda:self.set_scene('menu'))
+        self.tutorial=Tutorial(self)
 
     def tutorial_intro(self):
         self.tutorial.draw_intro()
@@ -263,9 +237,7 @@ class App:
         self.log_open=False
 
     def restart_match(self):
-        if self.lab_mode and self.lab_mode.kind=='pve':
-            self.start_pve(self.lab_mode.human_role,self.lab_mode.difficulty)
-        elif self.lab_mode and self.lab_mode.kind=='bot':
+        if self.lab_mode and self.lab_mode.kind=='bot':
             from .lab_modes import start_bot
             start_bot(self,self.lab_mode.profile_path,self.lab_mode.human_role)
         else:
@@ -274,22 +246,20 @@ class App:
     def menu(self):
         self.text('SNORE / BATTLE',100,115,56,CYAN)
         self.text('一場關於睡眠、波形與巴掌的卡牌對戰',104,195,25)
-        self.text('單人模式 · 連線對戰',106,240,18,MUTED)
-        self.button('單人模式',(108,330,280,58),self.request_start_game,accent=True)
-        self.button('新手教學',(108,406,280,58),self.start_tutorial)
-        self.button('連線對戰',(108,482,280,58),self.request_online)
-        self.button('成就頁面',(108,558,280,58),lambda:self.set_scene('achievements'))
-        self.button('設定',(108,634,280,58),lambda:self.set_scene('settings'))
+        self.text('同機雙人基礎版 · 未來將擴充連線',106,240,18,MUTED)
+        self.button('開始遊戲',(108,330,280,58),self.request_start_game,accent=True)
+        self.button('成就頁面',(108,406,280,58),lambda:self.set_scene('achievements'))
+        self.button('設定',(108,482,280,58),lambda:self.set_scene('settings'))
+        self.button('新手教學',(108,558,280,58),self.start_tutorial)
+        self.button('測試 AI ／ 回放',(108,634,280,58),lambda:self.set_scene('lab'))
         self.text('操作：滑鼠選牌／按鈕，滾輪捲動手牌，F3 查看紀錄',106,740,18,MUTED)
         self.draw_character(950,430,True)
         self.text('先把夢做完，再看看誰贏。',816,610,23,GOLD)
 
     def set_scene(self,scene):
-        if self.online and scene not in ('online','battle'):
-            self.online.close();self.online=None;self.game=None
         if self.tutorial and scene=='menu':
             self.tutorial=None;self.game=None
-        if self.scene=='battle' and self.lab_mode and self.lab_mode.kind in ('bot','pve') and scene!='battle':
+        if self.scene=='battle' and self.lab_mode and self.lab_mode.kind=='bot' and scene!='battle':
             self.lab_mode.save()
         self.scene=scene
         self.deck_offset=0
@@ -312,6 +282,10 @@ class App:
         self.preferences['sfx_volume']=round(max(0.0,min(1.0,volume)),2)
         self.assets.set_sfx_volume(self.preferences['sfx_volume'])
 
+    def set_music_volume(self,volume):
+        self.preferences['music_volume']=round(max(0.0,min(1.0,volume)),2)
+        self.assets.set_music_volume(self.preferences['music_volume'])
+
     def save_preferences(self):
         folder=self.root/'saves'
         folder.mkdir(parents=True,exist_ok=True)
@@ -330,17 +304,20 @@ class App:
 
     def settings(self):
         self.text('設定',40,26,32,CYAN)
+        self.text('選擇下方分類調整，完成後按「儲存設定」。',40,73,18,MUTED)
         for i,(tab,label) in enumerate((('audio','音效'),('rules','對局設定'),('cards','卡牌組成'))):
             self.button(label,(40+i*210,108,190,40),lambda t=tab:self.set_settings_tab(t),accent=self.settings_tab==tab)
         {'audio':self.audio_settings,'rules':self.rule_settings,'cards':self.card_settings}[self.settings_tab]()
+        self.text('音量即時生效；對局設定與牌堆套用於新對局。按「儲存設定」保留調整。',40,730,17,MUTED)
         self.button('返回',(40,770,140,46),lambda:self.set_scene('menu'))
         self.button('儲存設定',(200,770,160,46),self.save_settings)
 
     def audio_settings(self):
-        self.panel((40,175,1200,285))
+        self.panel((40,175,1200,300))
         volume=self.preferences['sfx_volume']
         self.text('音效音量',70,202,25)
         self.text(f'{round(volume*100)}%',1050,202,25,GOLD)
+        self.text('按鈕、選牌、出牌、得分、巴掌與道具音效；不影響背景音樂。',70,245,18,MUTED)
         self.button('－',(70,290,90,46),lambda:self.set_sfx_volume(volume-.1))
         self.button('＋',(1080,290,90,46),lambda:self.set_sfx_volume(volume+.1))
         bar=pygame.Rect(220,307,800,12)
@@ -348,10 +325,37 @@ class App:
         if volume>0: pygame.draw.rect(self.canvas,CYAN,(bar.x,bar.y,max(1,int(bar.width*volume)),bar.height),border_radius=6)
         pygame.draw.circle(self.canvas,GOLD,(bar.x+int(bar.width*volume),bar.centery),10)
         self.buttons.append((pygame.Rect(bar.x,290,bar.width,46),lambda:self.set_sfx_volume((self.mouse()[0]-bar.x)/bar.width)))
+        previews=(('試聽出牌音效',lambda:self.assets.sound('card')),
+                  ('試聽選牌音效',lambda:self.assets.sound('card_select')),
+                  ('試聽得分音效',lambda:self.assets.sound('score')),
+                  ('嘟嘟・上升',lambda:self.assets.play_glide(glide.demo_path('up'),.65)),
+                  ('嘟嘟・小降後升',lambda:self.assets.play_glide(glide.demo_path('dip_up'),.65)),
+                  ('試聽按鈕音效',lambda:None))
+        for i,(label,action) in enumerate(previews):
+            self.button(label,(70+i*186,375,170,46),action)
+        self.text('點選音量條或使用 ＋／－ 調整；0% 為靜音。',70,445,18,MUTED)
+        self.panel((40,490,1200,195))
+        music=self.preferences['music_volume']
+        self.text('背景音樂音量',70,515,25)
+        self.text(f'{round(music*100)}%',1050,515,25,GOLD)
+        self.text('主畫面與對局中持續循環播放，切換畫面不中斷；0% 為靜音。',70,557,18,MUTED)
+        self.button('－',(70,600,90,46),lambda:self.set_music_volume(music-.1))
+        self.button('＋',(1080,600,90,46),lambda:self.set_music_volume(music+.1))
+        bar=pygame.Rect(220,617,800,12)
+        pygame.draw.rect(self.canvas,LINE,bar,border_radius=6)
+        if music>0: pygame.draw.rect(self.canvas,CYAN,(bar.x,bar.y,max(1,int(bar.width*music)),bar.height),border_radius=6)
+        pygame.draw.circle(self.canvas,GOLD,(bar.x+int(bar.width*music),bar.centery),10)
+        self.buttons.append((pygame.Rect(bar.x,600,bar.width,46),lambda:self.set_music_volume((self.mouse()[0]-bar.x)/bar.width)))
+        status={'missing':('找不到 assets/audio/music.mp3，背景音樂無法播放。',CORAL),
+                'starting':('背景音樂準備中……',MUTED),
+                'streaming':('背景音樂播放中（會依波形變速）。',MUTED),
+                'fallback':('背景音樂播放中（原速；找不到變速檔或不支援變速）。',MUTED)}.get(self.assets.music.status)
+        if status: self.text(status[0],70,655,16,status[1])
+        if not pygame.mixer.get_init(): self.text('目前無可用的音效裝置，仍可儲存音量設定。',70,695,18,MUTED)
 
     def rule_settings(self):
         self.panel((40,175,1200,390))
-        fields=[('基礎週期','period',1),('落點間隔','interval',.5),
+        fields=[('振幅／閾值','amplitude',1),('基礎週期','period',1),('落點間隔','interval',.5),
                 ('遊戲總長度','duration',1),('初始手牌','initial_hand',1),('手牌上限','hand_limit',1),
                 ('預覽長度','preview',1),('巴掌次數','slaps',1),('打呼固定分','snore_score',1),('巴掌底數','slap_base',.01),('打呼回合得分','snore_turn_score',1)]
         for i,(label,key,step) in enumerate(fields):
@@ -361,9 +365,16 @@ class App:
             self.text(f'{self.config[key]:g}',x+250,y+4,18,GOLD)
             self.button('-',(x+350,y,42,32),lambda k=key,d=-step:self.adjust(k,d))
             self.button('+',(x+400,y,42,32),lambda k=key,d=step:self.adjust(k,d))
+        try:
+            threshold_score=str(slap_points(self.config['amplitude'],self.config['slap_base']))
+        except RuleError:
+            threshold_score='超出範圍'
+        if len(threshold_score)>18: threshold_score=threshold_score[:12]+'…'
+        self.text(f'正閾值 +{self.config["amplitude"]:g}：巴掌 {threshold_score} 分',65,510,18,GOLD)
 
     def card_settings(self):
         self.text('共用牌堆組成',40,170,23)
+        self.text('滾輪捲動清單；0 張表示不加入。',320,174,17,MUTED)
         self.text(f'總張數 {sum(c["copies"] for c in self.catalog.values())}',1030,174,19,GOLD)
         entries=list(self.catalog.items())
         for i,(key,card) in enumerate(entries[self.deck_offset:self.deck_offset+SETTINGS_CARD_ROWS]):
@@ -371,6 +382,7 @@ class App:
             self.panel((40,y,1200,38),(22,33,53),6)
             self.text(card['category'],54,y+7,17,CATEGORIES[card['category']])
             self.text(card['name'],126,y+7,18)
+            self.text(card['description'],320,y+9,15,MUTED)
             self.text(str(card['copies']),1090,y+7,18,GOLD)
             self.button('-',(1140,y+3,36,32),lambda k=key:self.adjust_copies(k,-1))
             self.button('+',(1184,y+3,36,32),lambda k=key:self.adjust_copies(k,1))
@@ -388,7 +400,6 @@ class App:
         self.button('返回',(50,765,150,48),lambda:self.set_scene('menu'))
 
     def selected_wave_preview(self):
-        if self.online:return self.online.preview()
         g=self.game
         key=(id(g),g.revision,g.x,g.y,self.selected)
         if key!=self._preview_key:
@@ -396,22 +407,15 @@ class App:
             self._preview_wave=g.preview_wave(self.selected)
         return self._preview_wave
 
-    def view_player(self):
-        if self.online:return self.online.role
-        if self.lab_mode and self.lab_mode.kind in ('bot','pve'):
-            return self.lab_mode.human_role
-        return self.game.active
-
     def draw_graph(self):
         g=self.game
-        viewer=self.view_player()
         rect=pygame.Rect(40,119,1200,300)
         self.panel(rect)
         inner=pygame.Rect(58,149,1164,240)
         anchor=inner.centerx
         pps=52
         left_x=self.camera_x-(anchor-inner.left)/pps
-        visible_end=min(g.stat('duration'),self.camera_x+g.stat('preview',viewer))
+        visible_end=min(g.stat('duration'),self.camera_x+g.stat('preview',g.active))
         preview=self.selected_wave_preview()
         preview_samples=[]
         samples=[]
@@ -439,11 +443,11 @@ class App:
             if inner.left<=px<=inner.right and n>=0:
                 pygame.draw.line(self.canvas,(34,48,72),(px,inner.top),(px,inner.bottom),1)
                 self.text(str(n),px-4,inner.bottom+4,13,MUTED)
-        hidden_start=max(inner.left,min(inner.right,anchor+g.stat('preview',viewer)*pps))
+        hidden_start=max(inner.left,min(inner.right,anchor+g.stat('preview',g.active)*pps))
         if hidden_start<inner.right:
             self.panel((hidden_start,inner.top,inner.right-hidden_start,inner.height),(22,29,48),0)
             if inner.right-hidden_start>70: self.text('未知',hidden_start+14,inner.top+16,17,MUTED)
-        if not g.stat('blackout',viewer):
+        if not g.stat('blackout',g.active):
             last=None
             for px,x,y in samples:
                 py=cy-y*scale
@@ -475,7 +479,7 @@ class App:
         else:
             self.panel(inner,(7,10,18),0)
             self.text('關燈中：波形暫時不可見，落點判定仍有效',355,245,23,MUTED)
-        if self.tutorial and not g.stat('blackout',viewer):
+        if self.tutorial and not g.stat('blackout',g.active):
             self.tutorial.draw_graph_hint(inner,left_x,pps,scale,cy,preview)
         pygame.draw.line(self.canvas,GOLD,(anchor,inner.top),(anchor,inner.bottom),1)
         end_px=inner.left+(g.stat('duration')-left_x)*pps
@@ -483,12 +487,12 @@ class App:
             pygame.draw.line(self.canvas,CORAL,(end_px,inner.top),(end_px,inner.bottom),2)
             self.text('終點',min(end_px+5,inner.right-50),inner.top+4,16,CORAL)
         self.text('過去 ←',60,125,15,MUTED)
-        if preview is not None and not g.stat('blackout',viewer):
+        if preview is not None and not g.stat('blackout',g.active):
             pygame.draw.line(self.canvas,CYAN,(150,134),(177,134),2)
             self.text('目前波形',185,125,15,CYAN)
             pygame.draw.line(self.canvas,PREVIEW,(282,134),(294,134),3)
             pygame.draw.line(self.canvas,PREVIEW,(301,134),(313,134),3)
-            card=next(c for c in g.players[viewer].hand if c.uid==self.selected)
+            card=next(c for c in g.players[g.active].hand if c.uid==self.selected)
             self.text('選牌預覽：'+g.catalog[card.definition]['name'],322,125,15,PREVIEW)
         self.text('目前落點固定 1/2 · 未來 →',665,125,15,GOLD)
 
@@ -530,20 +534,15 @@ class App:
         self.text(f'巴掌 {g.slaps_left} 次',790,30,21,CORAL)
         self.button('紀錄 F3',(1000,25,115,42),self.toggle_log)
         self.button('主選單',(1130,25,110,42),lambda:self.set_scene('menu'))
-        if self.online:self.online.banner()
         if self.lab_mode: self.lab_mode.banner()
         self.draw_graph()
         self.text(f'x = {g.x:g} / {g.stat("duration"):g}    間隔 {g.stat("interval",g.active):g}',
                   46,432,19,GOLD)
         self.text(f'牌堆 {len(g.draw_pile)}  棄牌 {len(g.discard)}  有效效果 {len(g.effects)}',820,434,17,MUTED)
-        if self.online and not self.online.my_turn():
-            self.online.controls()
-        elif self.lab_mode and self.lab_mode.kind=='replay':
+        if self.lab_mode and self.lab_mode.kind=='replay':
             self.lab_mode.controls()
         elif self.lab_mode and self.lab_mode.is_bot_turn():
-            self.text('電腦操作中…' if self.lab_mode.kind=='pve' else 'AI 操作中…',48,480,21,CYAN)
-        elif self.tutorial and self.tutorial.hidden_opponent():
-            self.text('對手回合，先等一下……',48,480,21,CYAN)
+            self.text('AI 操作中…',48,480,21,CYAN)
         elif self.camera_moving():
             self.text(f'鏡頭移動中 → {ROLES[g.active]} 行動階段',48,480,21,CYAN)
         elif g.phase=='landing':
@@ -574,32 +573,28 @@ class App:
             result='平手' if a==b else ROLES[0 if a>b else 1]+' 獲勝'
             self.text('對局結束：'+result,48,480,27,GOLD)
             self.button('再玩一場',(1010,475,225,46),self.restart_match,accent=True)
-        hidden_tutorial=bool(self.tutorial and self.tutorial.hidden_opponent())
-        if hidden_tutorial:
-            self.text('對手正在行動……稍後就輪到你了。',205,570,23,MUTED)
-        elif self.lab_mode and self.lab_mode.kind in ('bot','pve') and self.lab_mode.is_bot_turn():
-            self.text('電腦的手牌不公開',205,540,19,MUTED)
+        if self.lab_mode and self.lab_mode.kind=='bot' and self.lab_mode.is_bot_turn():
+            self.text('AI 的手牌不公開',205,540,19,MUTED)
         else:
             self.draw_hand()
-        if not hidden_tutorial:self.draw_details()
+        self.draw_details()
         self.draw_character(105,660,False,awake=g.active==1 and g.phase!='ended')
         self.draw_character(1175,660,True,awake=g.active==0 and g.phase!='ended')
         self.text('打巴掌者',53,738,18,CORAL)
         self.text('打呼者',1133,738,18,CYAN)
-        current=g.players[self.view_player()]
+        current=g.players[g.active]
         tool=current.tool
         if tool:
             name=g.catalog[tool.card.definition]['name']
             uses='永久' if tool.remaining is None else f'{tool.remaining} 次'
             self.button(f'道具：{name} / {uses}（點選查看）',(205,775,640,40),self.select_tool,accent=self.inspect_tool)
         else: self.text('道具欄：空',205,788,18,MUTED)
-        footer='連線對局 · 回放由主機保存在 saves/replays' if self.online else '教學示範：不儲存正式對局紀錄' if self.tutorial else '完整紀錄：saves/logs/*.jsonl'
-        self.text(footer,40,820,13,MUTED)
+        self.text('教學示範：不儲存正式對局紀錄' if self.tutorial else '完整紀錄：saves/logs/*.jsonl',40,820,13,MUTED)
 
     def draw_hand(self):
         g=self.game
-        hand=g.players[self.view_player()].hand
-        self.text(f'{ROLES[self.view_player()]} 手牌 {len(hand)} / 上限 {g.stat("hand_limit",self.view_player())}',205,540,19)
+        hand=g.players[g.active].hand
+        self.text(f'{ROLES[g.active]} 手牌 {len(hand)} / 上限 {g.stat("hand_limit",g.active)}',205,540,19)
         self.text('滾輪／左右箭頭捲動',615,542,15,MUTED)
         self.hand_offset=min(self.hand_offset,max(0,len(hand)-4))
         self.button('‹',(165,625,30,56),lambda:self.scroll_hand(-1),self.hand_offset>0)
@@ -652,7 +647,7 @@ class App:
 
     def select_tool(self):
         if self.tutorial:return
-        if self.game.players[self.view_player()].tool is None:
+        if self.game.players[self.game.active].tool is None:
             return
         self.inspect_tool=not self.inspect_tool
         self.selected=None
@@ -660,12 +655,11 @@ class App:
 
     def selected_details(self):
         g=self.game
-        player=g.players[self.view_player()]
+        player=g.players[g.active]
         if self.inspect_tool and player.tool:
             tool=player.tool
             remaining='永久使用' if tool.remaining is None else f'剩餘 {tool.remaining} 次'
             if player.turns<=tool.equipped_turn: status='下個自己的回合可用'
-            elif self.online and g.active!=self.online.role: status='等待你的行動階段'
             elif g.tool_used: status='本回合已使用'
             else: status='行動階段可使用'
             return g.catalog[tool.card.definition],remaining+' · '+status
@@ -720,24 +714,24 @@ class App:
             detail=''
             if 'card_id' in event: detail=self.game.catalog[event['card_id']]['name']
             if 'points' in event: detail+=f' +{event["points"]} 分'
-            if event['type']=='cards_drawn': detail=f'{len(event["cards"]) if "cards" in event else event["count"]} 張'
+            if event['type']=='cards_drawn': detail=f'{len(event["cards"])} 張'
             self.text(f'#{event["seq"]:03}  x={event["x"]:5.1f}  {player}  {name}  {detail}',100,175+i*27,17)
-        self.text('此處僅顯示公開事件與自己的抽牌結果。' if self.online else '詳細參數與抽牌結果均保存在 saves/logs，可用於追查規則。',100,710,17,MUTED)
+        self.text('詳細參數與抽牌結果均保存在 saves/logs，可用於追查規則。',100,710,17,MUTED)
         self.button('關閉 F3',(990,724,180,42),self.toggle_log)
 
     def render(self):
-        if self.online:self.online.tick()
         if self.tutorial and self.scene=='battle':self.tutorial.tick()
         if self.scene=='battle' and self.lab_mode: self.lab_mode.tick()
         self.buttons=[]
+        # 對局中依目前落點高度調整背景音樂速度；離開對局回到原速。
+        self.assets.music.set_wave(self.game.y if self.scene=='battle' and self.game else None)
         self.update_camera()
         self.canvas.fill(BG)
         if 'background' in self.assets.images:
             self.canvas.blit(pygame.transform.smoothscale(self.assets.images['background'],(WIDTH,HEIGHT)),(0,0))
         {'menu':self.menu,'setup':self.settings,'settings':self.settings,
-         'achievements':self.achievements,'battle':self.battle,'lab':self.lab_menu.draw,'tutorial':self.tutorial_intro,'singleplayer':self.singleplayer,'online':lambda:self.online.draw()}[self.scene]()
+         'achievements':self.achievements,'battle':self.battle,'lab':self.lab_menu.draw,'tutorial':self.tutorial_intro}[self.scene]()
         if self.scene=='battle' and self.tutorial:self.tutorial.draw_overlay()
-        if self.scene=='battle' and self.online:self.online.draw_turn_notice()
         if self.scene=='battle' and self.log_open: self.log_panel()
         if self.message and pygame.time.get_ticks()<self.message_until:
             self.panel((300,7,680,46),(66,65,46),9)
@@ -751,25 +745,17 @@ class App:
         pygame.display.flip()
 
     def handle(self,event):
-        if self.online and self.online.handle(event):return
         if event.type==pygame.QUIT:
-            if self.lab_mode and self.lab_mode.kind in ('bot','pve'): self.lab_mode.save()
+            if self.lab_mode and self.lab_mode.kind=='bot': self.lab_mode.save()
             self.running=False
         elif event.type==pygame.KEYDOWN:
-            mods=getattr(event,'mod',0)
-            if self.scene=='menu' and mods & pygame.KMOD_CTRL:
-                if event.key==pygame.K_F8:
-                    self.start_game();return
-                if event.key==pygame.K_F9:
-                    self.lab_menu.home();self.set_scene('lab');return
             if self.scene=='battle' and self.lab_mode and self.lab_mode.kind=='replay' and event.key in (pygame.K_SPACE,pygame.K_LEFT,pygame.K_RIGHT):
                 if event.key==pygame.K_SPACE: self.lab_mode.toggle()
                 else: self.lab_mode.move(-1 if event.key==pygame.K_LEFT else 1)
                 return
             if event.key==pygame.K_F3 and self.scene=='battle' and self.tutorial is None: self.toggle_log()
             elif event.key==pygame.K_ESCAPE:
-                if self.tutorial:self.tutorial.back()
-                elif self.log_open: self.log_open=False
+                if self.log_open: self.log_open=False
                 else: self.set_scene('menu')
             elif event.key in (pygame.K_LEFT,pygame.K_RIGHT) and self.scene=='battle':
                 self.scroll_hand(-1 if event.key==pygame.K_LEFT else 1)
@@ -800,7 +786,7 @@ class App:
         if screenshot:
             Path(screenshot).parent.mkdir(parents=True,exist_ok=True)
             pygame.image.save(self.canvas,str(screenshot))
-        if self.online:self.online.close()
+        self.assets.music.stop()
         pygame.quit()
 
 

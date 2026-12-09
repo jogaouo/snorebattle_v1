@@ -29,8 +29,8 @@
     "long": 2,
     "short": 2,
     "bonus": 2,
-    "blackout": 2,
     "shuffle": 3,
+    "blackout": 2,
     "tool": 0
   }
 }

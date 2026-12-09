@@ -1,6 +1,11 @@
 """可換圖像／音效，不讓資源缺少阻止基本遊戲執行。"""
 from pathlib import Path
 import pygame
+from .music import MusicEngine
+from . import glide
+
+# 個別音效相對於「音效音量」的比例；按鈕聲較常聽到，調小一半。
+SOUND_GAIN={'click':0.5}
 
 class Assets:
     def __init__(self, root):
@@ -10,7 +15,6 @@ class Assets:
                     self.root/'fonts/font.ttf']
         self.font_path=next((str(p) for p in candidates if p.exists()),None)
         self.images={}
-        self.tutorial_images={}
         for name in ('snorer','slapper','background'):
             path=self.root/'images'/f'{name}.png'
             if path.exists():
@@ -19,26 +23,14 @@ class Assets:
         self.sounds={}
         self.sfx_volume=1.0
         if pygame.mixer.get_init():
-            for name in ('card','card_select','slap','tool'):
+            for name in ('card','card_select','slap','tool','score','click'):
                 path=self.root/'audio'/f'{name}.wav'
                 if path.exists():
                     try: self.sounds[name]=pygame.mixer.Sound(str(path))
                     except pygame.error: pass
-            path=self.root/'audio/music.ogg'
-            if path.exists():
-                try:
-                    pygame.mixer.music.load(str(path))
-                    pygame.mixer.music.set_volume(.35)
-                    pygame.mixer.music.play(-1)
-                except pygame.error: pass
-
-    def tutorial_image(self,name):
-        if not name:return None
-        if name not in self.tutorial_images:
-            path=self.root/'tutorial'/f'{name}.png'
-            try:self.tutorial_images[name]=pygame.image.load(str(path)).convert_alpha() if path.exists() else None
-            except pygame.error:self.tutorial_images[name]=None
-        return self.tutorial_images[name]
+        self.music_volume=.35
+        self.music=MusicEngine(self.root/'audio',Path(root)/'saves'/'music_cache',self.music_volume)
+        self.music_path=self.music.source
 
     def font(self,size):
         if size not in self.fonts: self.fonts[size]=pygame.font.Font(self.font_path,size)
@@ -46,7 +38,26 @@ class Assets:
 
     def set_sfx_volume(self,volume):
         self.sfx_volume=max(0.0,min(1.0,float(volume)))
-        for sound in self.sounds.values(): sound.set_volume(self.sfx_volume)
+        for name,sound in self.sounds.items(): sound.set_volume(self.sfx_volume*SOUND_GAIN.get(name,1.0))
+
+    def set_music_volume(self,volume):
+        self.music_volume=max(0.0,min(1.0,float(volume)))
+        self.music.set_volume(self.music_volume)
+
+    def play_glide(self,heights,duration):
+        """依波形路徑即時合成表達升降趨勢的嘟嘟聲並播放；路徑平坦或靜音時不播。"""
+        init=pygame.mixer.get_init()
+        if not init or self.sfx_volume<=0 or not glide.has_motion(heights): return None
+        freq,fmt,channels=init
+        if fmt!=-16: return None
+        data=glide.synthesize(heights,duration,freq,channels)
+        if not data: return None
+        try: sound=pygame.mixer.Sound(buffer=data)
+        except pygame.error: return None
+        sound.set_volume(self.sfx_volume*SOUND_GAIN.get('glide',1.0))
+        sound.play()
+        self.glide_sound=sound  # 保留參照，播放中不被回收
+        return sound
 
     def sound(self,name):
         if self.sfx_volume>0 and name in self.sounds: self.sounds[name].play()
