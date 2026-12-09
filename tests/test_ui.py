@@ -656,7 +656,7 @@ class UITests(unittest.TestCase):
         with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))):
             app.render()
         self.assertFalse(any('正閾值' in text for text in texts))
-        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(480,510)))
+        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(480,645)))
         self.assertEqual(app.config['slap_base'],1.06)
         app.config['slap_base']=1.1; texts.clear()
         with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))):

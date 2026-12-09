@@ -6,6 +6,7 @@ import os
 import random
 import pygame
 from .assets import Assets
+from . import glide
 from .core import Game,Command,RuleError,ROLES,load_data
 from .scoring import slap_points
 from .achievements import Achievements,DEFINITIONS
@@ -36,7 +37,10 @@ def initial_window_size(desktop):
 
 class App:
     def __init__(self,root):
+        pygame.mixer.pre_init(44100,-16,2,2048)
         pygame.init()
+        if pygame.mixer.get_init() and pygame.mixer.get_num_channels()<16:
+            pygame.mixer.set_num_channels(16)
         self.root=Path(root)
         os.environ.setdefault('SDL_VIDEO_CENTERED','1')
         desktop=pygame.display.get_desktop_sizes()[0]
@@ -55,12 +59,15 @@ class App:
         self._dream_sheep_ground=self._make_dream_sheep(False)
         self._dream_sheep_jumping=self._make_dream_sheep(True)
         self.assets=Assets(root)
-        self.preferences={'sfx_volume':.7,'tutorial_done':False,'tutorial_completed':[]}
+        self.preferences={'sfx_volume':.7,'music_volume':.35,'tutorial_done':False,'tutorial_completed':[]}
         try:
             saved_preferences=json.loads((self.root/'saves/preferences.json').read_text(encoding='utf-8'))
             volume=saved_preferences.get('sfx_volume',.7)
             if not isinstance(volume,bool) and isinstance(volume,(int,float)) and math.isfinite(volume):
                 self.preferences['sfx_volume']=max(0.0,min(1.0,volume))
+            volume=saved_preferences.get('music_volume',.35)
+            if not isinstance(volume,bool) and isinstance(volume,(int,float)) and math.isfinite(volume):
+                self.preferences['music_volume']=max(0.0,min(1.0,volume))
             self.preferences['tutorial_done']=saved_preferences.get('tutorial_done') is True
             completed=saved_preferences.get('tutorial_completed',[])
             if isinstance(completed,list):
@@ -71,6 +78,7 @@ class App:
         except (OSError,ValueError,KeyError,TypeError):
             self.tutorial_lesson_ids=frozenset()
         self.assets.set_sfx_volume(self.preferences['sfx_volume'])
+        self.assets.set_music_volume(self.preferences['music_volume'])
         self.settings_scroll=0
         self._settings_canvas=None
         self._settings_draw_offset=None
@@ -246,11 +254,20 @@ class App:
         self.camera_x=self.camera_from+(self.camera_target-self.camera_from)*weight
 
     def events(self):
+        played=False
         for event in self.game.events[self.seen_events:]:
             if event['type']=='slapped':
                 self.assets.sound('slap')
                 self.flash_until=pygame.time.get_ticks()+650
-            elif event['type']=='card_played': self.assets.sound('card')
+            elif event['type']=='card_played':
+                self.assets.sound('card')
+                played=True
+            elif event['type']=='landed' and played:
+                if not event.get('stationary') and self.camera_moving() and self.blackout_scope() is None:
+                    duration=self.camera_duration/1000
+                    heights=glide.camera_path(self.game.wave.value,self.camera_from,self.camera_target,duration)
+                    self.assets.play_glide(heights,duration)
+                played=False
             if event['type'] in SCORE_EVENTS and event.get('points',0)>0:
                 self.assets.sound('score')
         self.seen_events=len(self.game.events)
@@ -692,6 +709,7 @@ class App:
                     if key in self.catalog:self.catalog[key]['copies']=count
                 self.preferences['sfx_volume']=saved['volume']
                 self.assets.set_sfx_volume(saved['volume'])
+                self.set_music_volume(saved['music_volume'])
                 self._settings_snapshot=None
         elif scene in settings_scenes and self.scene not in settings_scenes:
             self._settings_snapshot=self.settings_snapshot()
@@ -718,6 +736,10 @@ class App:
         self.preferences['sfx_volume']=round(max(0.0,min(1.0,volume)),2)
         self.assets.set_sfx_volume(self.preferences['sfx_volume'])
 
+    def set_music_volume(self,volume):
+        self.preferences['music_volume']=round(max(0.0,min(1.0,volume)),2)
+        self.assets.set_music_volume(self.preferences['music_volume'])
+
     def save_preferences(self):
         folder=self.root/'saves'
         folder.mkdir(parents=True,exist_ok=True)
@@ -725,7 +747,7 @@ class App:
 
     def settings_snapshot(self):
         return dict(config=deepcopy(self.config),copies={key:card['copies'] for key,card in self.catalog.items()},
-                    volume=self.preferences['sfx_volume'])
+                    volume=self.preferences['sfx_volume'],music_volume=self.preferences['music_volume'])
 
     def save_settings(self):
         folder=self.root/'saves'
@@ -747,7 +769,7 @@ class App:
         return rows
 
     def settings_height(self):
-        return 485+72+sum(row[3] for row in self.settings_card_rows())
+        return 620+72+sum(row[3] for row in self.settings_card_rows())
 
     def scroll_settings(self,delta):
         self.settings_scroll=max(0,min(max(0,self.settings_height()-SETTINGS_VIEW.height),self.settings_scroll+delta))
@@ -767,8 +789,8 @@ class App:
             self.canvas=self._settings_canvas;self.canvas.fill(BG)
             self._settings_draw_offset=view.top-self.settings_scroll
             self.audio_settings(0)
-            self.rule_settings(155)
-            self.card_settings(485)
+            self.rule_settings(290)
+            self.card_settings(620)
         finally:
             self.canvas=screen_canvas;self._settings_draw_offset=None
         content_buttons=self.buttons[first_button:];del self.buttons[first_button:]
@@ -787,17 +809,20 @@ class App:
         self.button('儲存設定',(200,770,160,46),self.save_settings)
 
     def audio_settings(self,y=0):
-        self.panel((40,y,1175,135))
-        volume=self.preferences['sfx_volume']
-        self.text('音效',65,y+18,25,CYAN)
+        self.panel((40,y,1175,270))
+        self.volume_control('音效',self.preferences['sfx_volume'],self.set_sfx_volume,y)
+        self.volume_control('背景音樂',self.preferences['music_volume'],self.set_music_volume,y+135)
+
+    def volume_control(self,label,volume,set_volume,y):
+        self.text(label,65,y+18,25,CYAN)
         self.text(f'{round(volume*100)}%',1070,y+18,25,GOLD)
-        self.button('－',(65,y+70,70,42),lambda:self.set_sfx_volume(volume-.1))
-        self.button('＋',(1115,y+70,70,42),lambda:self.set_sfx_volume(volume+.1))
+        self.button('－',(65,y+70,70,42),lambda:set_volume(volume-.1))
+        self.button('＋',(1115,y+70,70,42),lambda:set_volume(volume+.1))
         bar=pygame.Rect(210,y+85,820,12)
         pygame.draw.rect(self.canvas,LINE,bar,border_radius=6)
         if volume>0:pygame.draw.rect(self.canvas,CYAN,(bar.x,bar.y,max(1,int(bar.width*volume)),bar.height),border_radius=6)
         pygame.draw.circle(self.canvas,GOLD,(bar.x+int(bar.width*volume),bar.centery),10)
-        self.buttons.append((pygame.Rect(bar.x,y+70,bar.width,42),lambda:self.set_sfx_volume((self.mouse()[0]-bar.x)/bar.width)))
+        self.buttons.append((pygame.Rect(bar.x,y+70,bar.width,42),lambda:set_volume((self.mouse()[0]-bar.x)/bar.width)))
 
     def rule_settings(self,y=155):
         self.panel((40,y,1175,310))
@@ -1455,6 +1480,8 @@ class App:
         if self.online:self.online.tick()
         if self.tutorial and self.scene=='battle':self.tutorial.tick()
         if self.scene=='battle' and self.lab_mode: self.lab_mode.tick()
+        wave_y=self.game.y if self.scene=='battle' and self.game and self.blackout_scope() is None else None
+        self.assets.music.set_wave(wave_y)
         self.buttons=[]
         self.button_texts=[]
         self.update_camera()
@@ -1526,6 +1553,7 @@ class App:
             pos=((event.pos[0]-v.x)*WIDTH/v.width,(event.pos[1]-v.y)*HEIGHT/v.height)
             for rect,fn in reversed(self.buttons):
                 if rect.collidepoint(pos):
+                    self.assets.sound('click')
                     fn(); break
 
     def run(self,smoke_frames=None,screenshot=None):
@@ -1541,6 +1569,7 @@ class App:
             Path(screenshot).parent.mkdir(parents=True,exist_ok=True)
             pygame.image.save(self.canvas,str(screenshot))
         if self.online:self.online.close()
+        self.assets.music.stop()
         pygame.quit()
 
 

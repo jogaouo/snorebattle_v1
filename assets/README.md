@@ -8,9 +8,13 @@
 - `audio/card_select.wav`：選取手牌的輕短聲，可替換同名WAV。
 - `audio/card.wav`、`audio/slap.wav`、`audio/score.wav`：事件音效。
 - `audio/music.ogg`：循環背景音樂。
+- `audio/click.wav`：按鈕點擊聲，音量為音效設定的一半。
+- `audio/music.mp3`：背景音樂備援音源，與 `music.ogg` 同時存在時優先使用 OGG。
 - `fonts/font.ttf`：非 Windows 環境的中文字型備援。
 
 新增／替換後重開遊戲。資源載入與預設繪圖集中在 assets.py、app.py，不影響規則核心。
+
+設定頁可分開調整音效與背景音樂。出牌後鏡頭移動時，遊戲會依路徑的波形升降合成嘟聲。背景音樂可依目前落點變速，變速音檔與起音資料須與原曲配對；解碼快取放在 `saves/music_cache/`。
 
 目前提供原創程序合成的短促出牌刷聲 `audio/card.wav`（0.22秒、44.1kHz、16-bit mono PCM），可直接替換同名WAV。設定→音效可調整音量；音量對所有事件音效統一生效，背景音樂獨立。
 
