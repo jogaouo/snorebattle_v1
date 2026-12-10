@@ -1,10 +1,11 @@
 """正式單人對戰：固定中等模型、玩家成就、本機事件紀錄與回放。"""
 from copy import deepcopy
-from .achievements import Achievements
+import json
+from .achievements import Achievements,DEFINITIONS
 from .ai.controller import ComputerController
 from .ai.environment import observe,stable_seed
 from .ai.policy import Policy,load_profile
-from .core import Game,Command
+from .core import Game,Command,load_data
 from .lab_modes import install_game
 from .replay import Recorder
 from . import banners
@@ -12,13 +13,30 @@ from . import banners
 DIFFICULTIES={'beginner':'簡單','medium':'中等','expert':'困難'}
 
 
+def match_settings(app):
+    if app.pve_use_custom_settings:
+        return deepcopy(app.config),deepcopy(app.catalog)
+    config,catalog=load_data(app.root)
+    preset=json.loads((app.root/'data/pve_defaults.json').read_text(encoding='utf-8'))
+    config.update(preset['config'])
+    for card_id,count in preset['copies'].items():
+        if card_id in catalog:
+            catalog[card_id]['copies']=count
+    return config,catalog
+
+
 class PlayerAchievements(Achievements):
-    def __init__(self,path,human_role):
+    def __init__(self,path,human_role,difficulty,*,use_custom_settings):
         super().__init__(path);self.human_role=human_role
+        opponent='slapper' if human_role==0 else 'snorer'
+        self.win_achievement=None if use_custom_settings else f'win_{difficulty}_{opponent}'
 
     def consume(self,event):
         if event['type']=='game_ended' or event.get('player')==self.human_role:
             super().consume(event)
+        if (event['type']=='game_ended' and event['winner']==self.human_role
+                and self.win_achievement in DEFINITIONS):
+            self.unlock(self.win_achievement,event)
 
 
 class PvEMode(ComputerController):
@@ -35,15 +53,18 @@ class PvEMode(ComputerController):
             self.profile_path=None
             self.profile=dict(schema=1,name=f'beginner_{1-human_role}',role=1-human_role,kind='beginner')
         if self.profile['role']!=1-human_role:raise ValueError('電腦模型的角色不正確')
-        game=Game(deepcopy(app.config),deepcopy(app.catalog),app.root/'saves')
-        game.achievements=PlayerAchievements(app.root/'saves/achievements.json',human_role)
+        config,catalog=match_settings(app)
+        game=Game(config,catalog,app.root/'saves')
+        game.achievements=PlayerAchievements(app.root/'saves/achievements.json',human_role,difficulty,
+                                             use_custom_settings=app.pve_use_custom_settings)
         if difficulty=='beginner':
             from .ai.beginner import BeginnerPolicy
             agent=BeginnerPolicy(1-human_role,stable_seed(game.seed,1-human_role,'beginner'))
         else:agent=Policy(self.profile,stable_seed(game.seed,1-human_role))
         super().__init__(app,human_role,agent,observe)
         self.recorder=Recorder(game,dict(mode='pve',difficulty=difficulty,human_role=human_role,
-                                       profile=deepcopy(self.profile)))
+                                       profile=deepcopy(self.profile),
+                                       setup='custom' if app.pve_use_custom_settings else 'default'))
         self.saved=False
         install_game(app,game)
         self.notice_turn=game.turn

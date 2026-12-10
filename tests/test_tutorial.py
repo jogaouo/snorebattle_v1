@@ -495,6 +495,15 @@ class TutorialTests(unittest.TestCase):
         with patch.object(self.app,'draw_blackout_overlay',side_effect=lambda:order.append('blackout')), patch.object(t,'draw_overlay',side_effect=lambda:order.append('tutorial')):
             self.app.render()
         self.assertEqual(order,['blackout','tutorial'])
+        t.acknowledge()
+        self.assertEqual(t.current['focus'],'special_flashlight')
+        self.assertEqual(self.app.blackout_scope(),1)
+        point=(309,668)
+        brightness=[]
+        for mouse in ((900,670),point):
+            with patch.object(self.app,'mouse',return_value=mouse):self.app.render()
+            brightness.append(sum(self.app.canvas.get_at(point)[:3]))
+        self.assertGreater(brightness[1],brightness[0]+50)
         t.acknowledge();self.drive()
         self.assertEqual(self.app.game.stat('blackout',1),0)
         self.assert_isolated()
@@ -504,7 +513,10 @@ class TutorialTests(unittest.TestCase):
         self.assertTrue(t.uses_story_template)
         self.drive(lambda step:step.get('focus')=='special_hand' and step.get('show_opponent'))
         self.assertEqual(g.active,1);self.assertFalse(t.hidden_opponent())
+        self.assertIsNone(self.app.blackout_scope())
+        self.assertEqual(g.stat('blackout',1),0)
         locked=[c.definition for c in g.players[1].hand if g.card_locked(1,c.uid)]
+        locked_uids={c.uid for c in g.players[1].hand if g.card_locked(1,c.uid)}
         self.assertEqual(locked,['quiet','stagnation'])
         before=state_digest(g)
         for c in g.players[1].hand:self.app.select_hand(c.uid,0)
@@ -517,6 +529,7 @@ class TutorialTests(unittest.TestCase):
         self.assertEqual(g.points[-1]['x'],g.points[-2]['x'])
         self.assertFalse(g.players[1].stay_next)
         self.assertFalse(g.players[1].blocked_names)
+        self.assertTrue(locked_uids.issubset({c.uid for c in g.discard}))
         self.assertEqual(g.stat('blackout',1),0)
         self.drive()
         self.assertEqual(g.x,7.5)

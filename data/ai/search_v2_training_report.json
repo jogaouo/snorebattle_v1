@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "status": "experimental_not_promoted",
+  "run": "search-20261208-231824-487124",
+  "models": [
+    "search_snorer_v2_diagnostic",
+    "search_slapper_v2_candidate"
+  ],
+  "frames": 481,
+  "summary": [
+    {
+      "games": 12,
+      "candidate_win_rate": 0.4166666666666667,
+      "control_win_rate": 0.5833333333333334,
+      "improvement": -0.16666666666666666,
+      "paired_bootstrap_95": [
+        -0.3333333333333333,
+        0.0
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 0,
+      "control": "medium"
+    },
+    {
+      "games": 12,
+      "candidate_win_rate": 0.4166666666666667,
+      "control_win_rate": 0.5,
+      "improvement": -0.08333333333333333,
+      "paired_bootstrap_95": [
+        -0.25,
+        0.0
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 0,
+      "control": "search_before"
+    },
+    {
+      "games": 12,
+      "candidate_win_rate": 0.5833333333333334,
+      "control_win_rate": 0.4166666666666667,
+      "improvement": 0.16666666666666666,
+      "paired_bootstrap_95": [
+        -0.16666666666666666,
+        0.5
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "control": "medium"
+    },
+    {
+      "games": 12,
+      "candidate_win_rate": 0.5833333333333334,
+      "control_win_rate": 0.4166666666666667,
+      "improvement": 0.16666666666666666,
+      "paired_bootstrap_95": [
+        -0.16666666666666666,
+        0.4166666666666667
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "control": "search_before"
+    }
+  ],
+  "qualified": [
+    false,
+    false
+  ],
+  "verified_replays": 84,
+  "verified_commands": 8622,
+  "note": "巴掌學後7/12、學前5/12；打呼學後5/12、學前6/12；各角色對相同中等對手。小樣本未證明穩定改善。兩角色value_brier皆比初始0.25差，總損失下降主要來自策略模仿；不得稱局面預測已改善。GUI時間上限0.35秒，可能未跑滿離線128次。"
+}

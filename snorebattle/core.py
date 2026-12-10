@@ -35,6 +35,7 @@ class Player:
     turns: int = 0
     blocked_names: list = field(default_factory=list)
     stay_next: bool = False
+    pending_locked_discards: list = field(default_factory=list)
 
 def load_data(root):
     root = Path(root)
@@ -161,6 +162,9 @@ class Game:
         if drawn: self.emit('cards_drawn',player=player,cards=drawn)
         return len(drawn)
 
+    def refill_hand(self, player):
+        self.draw(player,self.stat('hand_limit',player)-len(self.players[player].hand))
+
     def eligible(self):
         if self.phase!='action' or self.role_used: return False
         return (abs(self.y)+1e-8>=self.config['amplitude'] if self.active==0
@@ -204,6 +208,16 @@ class Game:
             return
         self.x=next_x
         self.effects=[e for e in self.effects if e.end is None or e.end>self.x]
+        player=self.players[self.active]
+        if player.pending_locked_discards:
+            pending=set(player.pending_locked_discards)
+            discarded=[card for card in player.hand if card.uid in pending]
+            player.hand=[card for card in player.hand if card.uid not in pending]
+            player.pending_locked_discards.clear()
+            self.discard.extend(discarded)
+            if discarded:
+                self.emit('locked_cards_discarded',count=len(discarded))
+                self.refill_hand(self.active)
         self.y=self.wave.value(self.x)
         self.points.append(dict(x=self.x,y=self.y,player=self.active,stationary=stationary))
         self.phase='action'
@@ -325,7 +339,7 @@ class Game:
             self.wave.publish(self.x,self.effects)
         self.emit('card_played',card_id=card.definition,card_uid=card.uid,landing_y=self.y,
                   selected_effects=deepcopy(selected_effects))
-        self.draw(self.active,max(0,self.stat('hand_limit',self.active)-len(p.hand)))
+        self.refill_hand(self.active)
         if self.x>self.stat('duration')+1e-8:
             self.finish()
         else:
@@ -348,8 +362,11 @@ class Game:
         self.end_turn(1-self.active)
 
     def end_turn(self,next_player):
-        if self.players[self.active].blocked_names:
-            self.players[self.active].blocked_names=[]
+        player=self.players[self.active]
+        if player.blocked_names:
+            player.pending_locked_discards=[card.uid for card in player.hand
+                                            if self.card_locked(self.active,card.uid)]
+            player.blocked_names=[]
             self.emit('hand_unlocked')
         self.emit('turn_ended')
         self.active=next_player
@@ -367,6 +384,7 @@ class Game:
 
     def finish(self):
         for player,p in enumerate(self.players):
+            p.pending_locked_discards.clear()
             if p.blocked_names:
                 p.blocked_names=[]
                 self.emit('hand_unlocked',player=player)

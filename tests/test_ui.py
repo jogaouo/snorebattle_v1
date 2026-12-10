@@ -55,13 +55,22 @@ class UITests(unittest.TestCase):
     def test_main_menu_uses_deep_wave_palette(self):
         app=self.app
         app.scene='menu'
+        app.preferences['tutorial_completed']=[]
         with patch.object(app,'mouse',return_value=(-1,-1)):
             app.render()
         self.assertEqual(tuple(app.canvas.get_at((640,0)))[:3],MENU_BG_TOP)
         self.assertEqual(tuple(app.canvas.get_at((640,HEIGHT-1)))[:3],MENU_BG_BOTTOM)
         self.assertEqual(tuple(app.canvas.get_at((430,420)))[:3],(15,23,42))
         self.assertEqual(tuple(app.canvas.get_at((480,380)))[:3],(30,107,107))
-        self.assertEqual(tuple(app.canvas.get_at((480,460)))[:3],(30,41,59))
+        self.assertEqual(tuple(app.canvas.get_at((480,460)))[:3],(30,107,107))
+        self.assertEqual(tuple(app.canvas.get_at((480,538)))[:3],(30,107,107))
+        self.assertEqual([fn for _,fn in app.buttons[:3]],
+                         [app.request_start_game,app.request_online,app.start_tutorial])
+        app.preferences['tutorial_completed']=list(app.tutorial_lesson_ids)
+        with patch.object(app,'mouse',return_value=(-1,-1)):
+            app.render()
+        self.assertEqual(tuple(app.canvas.get_at((480,460)))[:3],(30,107,107))
+        self.assertEqual(tuple(app.canvas.get_at((480,538)))[:3],(30,41,59))
         app.scene='settings'
         app.render()
         self.assertEqual(tuple(app.canvas.get_at((640,0)))[:3],MENU_BG_TOP)
@@ -388,7 +397,7 @@ class UITests(unittest.TestCase):
         self.assertEqual(card['effects'][0]['duration'],5)
         self.assertEqual(
             card['description'],
-            '對手在未來 5 秒陷入關燈黑暗，僅能靠微光摸黑查看；數值判定仍正常。')
+            '接下來 5 秒，對手的畫面會變暗，可移動手電筒照亮手牌。落點仍可見，波形（含未來與選牌預覽）會被遮住。')
 
     def test_blackout_covers_header_and_spotlight_cannot_reveal_wave(self):
         app=self.app

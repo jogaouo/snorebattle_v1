@@ -33,6 +33,38 @@ def play(config,catalog,profiles,seed,*,max_commands=1000,replay_path):
 
 class LabModeTests(unittest.TestCase):
     def tearDown(self):pygame.quit()
+    def test_search_trial_uses_safe_snapshot_and_saves_search_trace_in_replay(self):
+        import json
+        from snorebattle.ai.search import SearchPolicy
+        app=App(ROOT)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'search.json';app.root=Path(tmp)
+            data=dict(schema=1,kind='search',role=1,name='search_trial',rollouts=[profile(i,'peak') for i in (0,1)],search=dict(iterations=4,tree_depth=2,rollout_commands=2,max_seconds=0))
+            path.write_text(json.dumps(data),encoding='utf-8');start_bot(app,path,0)
+            app.camera_duration=0;app.command('to_cards');app.command('skip')
+            mode=app.lab_mode;self.assertIsInstance(mode.agent,SearchPolicy)
+            self.assertEqual(mode.agent.options['max_seconds'],.35)
+            mode.next_action=0;mode.tick();self.assertFalse(mode.message,mode.message)
+            saved=mode.recorder.data['commands'][-1]
+            self.assertIn('search',saved);self.assertNotIn('_position',saved['search'])
+            mode.save();self.assertTrue(mode.saved)
+
+    def test_expert_candidate_uses_current_rules_and_can_save_replay(self):
+        from snorebattle.ai.expert import ExpertPolicy,DEFAULTS
+        from snorebattle.lab_modes import start_bot
+        import json
+        app=App(ROOT)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'expert.json'
+            data=dict(profile(1,'peak'),kind='expert',name='expert_1',expert=dict(DEFAULTS))
+            path.write_text(json.dumps(data),encoding='utf-8')
+            app.root=Path(tmp)
+            start_bot(app,path,0)
+            self.assertIsInstance(app.lab_mode.agent,ExpertPolicy)
+            self.assertEqual(app.lab_mode.profile['kind'],'expert')
+            app.lab_mode.save()
+            self.assertTrue(app.lab_mode.saved)
+
     def test_replay_controls_forward_back_and_no_manual_game_actions(self):
         app=App(ROOT)
         with tempfile.TemporaryDirectory() as temp:

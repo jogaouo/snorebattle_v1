@@ -36,6 +36,12 @@ def build_game(app,lesson):
                 slap_base=1.05,wave_fade=.5)
     config.update(lesson['scenario'].get('config',{}))
     catalog=deepcopy(app.catalog)
+    if 'blackout_duration' in lesson['scenario']:
+        card=catalog['blackout']
+        effect=next(effect for effect in card['effects'] if effect['kind']=='blackout')
+        duration=lesson['scenario']['blackout_duration']
+        card['description']=card['description'].replace(f'{effect["duration"]:g} 秒',f'{duration:g} 秒',1)
+        effect['duration']=duration
     for card in catalog.values():card['copies']=6
     game=Game(config,catalog,seed=20261125)
     pool=sorted(game.draw_pile+game.discard+sum([p.hand for p in game.players],[]),key=lambda c:c.uid)
@@ -326,7 +332,12 @@ class Tutorial:
             return
         spotlight=bool(step.get('focus'))
         presentation=step.get('presentation')
-        if step.get('focus','').startswith('special_'):self.draw_special_focus(a.canvas.copy())
+        if step.get('focus')=='special_flashlight':
+            # Keep the real hand at its normal size and under the cursor's beam.
+            a.panel((185,165,910,155),PANEL)
+            a.text(step['title'],210,182,29,GOLD)
+            a.wrap(self.format_text(step['hint']),210,229,860,22,TEXT,line_height=30,max_lines=2)
+        elif step.get('focus','').startswith('special_'):self.draw_special_focus(a.canvas.copy())
         elif step.get('focus') in ('hand_limit','preview_range','interval','duration'):self.draw_stat_focus(a.canvas.copy())
         elif step.get('focus','').startswith('wave_'):self.draw_wave_comparison()
         elif spotlight:self.draw_spotlight(a.canvas.copy())

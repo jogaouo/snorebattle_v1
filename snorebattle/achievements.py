@@ -3,10 +3,14 @@ import json
 from pathlib import Path
 
 DEFINITIONS = {
-    'first_game': ('初次入夢', '完成一場對局。'),
-    'triple_card': ('同一個夢', '同一位玩家連續三次出牌都是同一種卡；棄牌或略過會中斷。'),
-    'both_sides': ('翻來覆去', '打呼者在一場內於正、負兩側都得過分。'),
-    'three_slaps': ('叫醒服務', '一場內用完所有巴掌機會。'),
+    'first_game': ('初次入夢', '打完一場對局，走到結算畫面。'),
+    'triple_card': ('同一個夢', '自己連續打出三張同名卡牌。棄牌或略過會中斷連續紀錄。'),
+    'both_sides': ('翻來覆去', '扮演打呼者，在同一場對局的正、負兩側各使用一次「取得分數」。'),
+    'three_slaps': ('叫醒服務', '扮演打巴掌者，在同一場對局用完所有巴掌機會。'),
+    'win_beginner_snorer': ('初次叫醒', '在簡單難度擊敗打呼者。'),
+    'win_beginner_slapper': ('安睡一晚', '在簡單難度擊敗打巴掌者。'),
+    'win_medium_snorer': ('今晚別想睡', '在中等難度擊敗打呼者。'),
+    'win_medium_slapper': ('雷打不醒', '在中等難度擊敗打巴掌者。'),
 }
 
 class Achievements:

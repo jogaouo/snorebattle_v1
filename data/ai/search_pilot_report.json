@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "status": "pilot_not_promoted",
+  "latest_run": "search-20261208-173248-969157",
+  "first_run": "search-20261208-171108-299204",
+  "frames": 808,
+  "qualified": [
+    false,
+    false
+  ],
+  "context": "0aa9079abf65fa713d2b7238389bdfb209ffd63aa2bfc61537af7efe9639e850",
+  "summary": [
+    {
+      "games": 4,
+      "candidate_win_rate": 0.25,
+      "control_win_rate": 1.0,
+      "improvement": -0.75,
+      "paired_bootstrap_95": [
+        -1.0,
+        -0.25
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 0,
+      "control": "medium"
+    },
+    {
+      "games": 4,
+      "candidate_win_rate": 0.25,
+      "control_win_rate": 0.5,
+      "improvement": -0.25,
+      "paired_bootstrap_95": [
+        -1.0,
+        0.5
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 0,
+      "control": "search_before"
+    },
+    {
+      "games": 4,
+      "candidate_win_rate": 0.25,
+      "control_win_rate": 0.0,
+      "improvement": 0.25,
+      "paired_bootstrap_95": [
+        0.0,
+        0.75
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "control": "medium"
+    },
+    {
+      "games": 4,
+      "candidate_win_rate": 0.25,
+      "control_win_rate": 0.0,
+      "improvement": 0.25,
+      "paired_bootstrap_95": [
+        0.0,
+        0.75
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "control": "search_before"
+    }
+  ],
+  "source_hashes": {
+    "snorebattle/ai/search.py": "c7842440cfe80ed1af61935489e4499c782eee89ac9bbf80239a150de6958b98",
+    "snorebattle/ai/learning.py": "ece925a69f5dd2c6d73c78572218c60ee2fdb3cd6e0066b266fc31db2fd9591f",
+    "snorebattle/ai/environment.py": "4b10eff739b47a78887c356cf8a87e56ae5950f86cb495d82a9e93f5e1138d3c",
+    "snorebattle/ai/policy.py": "37cd59b138399bc96fe385d51e8226aa2eb0802fe152f464ad4a8c5d45ad417b",
+    "snorebattle/ai/expert.py": "09f5e10e78bbe239cf139f71b051f8c5ba76495d9a44aaa12ec1ef1b7db3dc70"
+  },
+  "note": "僅驗證搜尋/保存/續訓流程，小樣本且未優於現有版本，不替換中等、已驗證巴掌候選或正式困難。"
+}

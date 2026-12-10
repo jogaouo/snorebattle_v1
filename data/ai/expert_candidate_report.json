@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "status": "trial",
+  "role": 1,
+  "model": "expert_1_candidate.json",
+  "role0_status": "原中等仍最佳，未發布困難打呼者",
+  "source_run": "expert-20261208-154248-479974",
+  "sha256": {
+    "snorebattle/ai/expert.py": "09f5e10e78bbe239cf139f71b051f8c5ba76495d9a44aaa12ec1ef1b7db3dc70",
+    "snorebattle/ai/policy.py": "37cd59b138399bc96fe385d51e8226aa2eb0802fe152f464ad4a8c5d45ad417b",
+    "snorebattle/ai/environment.py": "4b10eff739b47a78887c356cf8a87e56ae5950f86cb495d82a9e93f5e1138d3c",
+    "data/ai/tight_0.json": "cc412e424f16046562c39ef7978055b61b4ca975bca4e9175dbb648f192b1221",
+    "data/ai/loose_1.json": "c1ad374e0d376d9ceea27bcd42ec3863278a87823c4f600c1098871bf6a17d4a"
+  },
+  "training_seed_start": 812202600,
+  "test_seed_start": 822202600,
+  "config": {
+    "amplitude": 50,
+    "period": 12,
+    "interval": 1.5,
+    "duration": 60,
+    "hand_limit": 3,
+    "initial_hand": 3,
+    "preview": 1,
+    "snore_score": 10,
+    "slaps": 2,
+    "seed": null,
+    "wave_fade": 0.5,
+    "snore_turn_score": 1,
+    "slap_base": 1.04
+  },
+  "catalog_sha256": "80621ac6f4819f76978cb6d97bdc8dcfc368aae86d09a11b3b831fc6d12050d2",
+  "summary": [
+    {
+      "games": 100,
+      "candidate_win_rate": 0.45,
+      "control_win_rate": 0.24,
+      "improvement": 0.21,
+      "paired_bootstrap_95": [
+        0.09,
+        0.34
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "opponent": "medium"
+    },
+    {
+      "games": 24,
+      "candidate_win_rate": 0.75,
+      "control_win_rate": 0.7083333333333334,
+      "improvement": 0.041666666666666664,
+      "paired_bootstrap_95": [
+        -0.125,
+        0.20833333333333334
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "opponent": "peak"
+    },
+    {
+      "games": 24,
+      "candidate_win_rate": 0.8333333333333334,
+      "control_win_rate": 0.7916666666666666,
+      "improvement": 0.041666666666666664,
+      "paired_bootstrap_95": [
+        -0.16666666666666666,
+        0.25
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "opponent": "beginner"
+    },
+    {
+      "games": 148,
+      "candidate_win_rate": 0.5608108108108109,
+      "control_win_rate": 0.40540540540540543,
+      "improvement": 0.1554054054054054,
+      "paired_bootstrap_95": [
+        0.05405405405405406,
+        0.25
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "opponent": "all"
+    }
+  ],
+  "note": "獨立測試改善不代表真人高手；正式困難按鈕仍未開放，可從開發者選AI試玩。"
+}

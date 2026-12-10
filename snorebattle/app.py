@@ -10,6 +10,7 @@ from .core import Game,Command,RuleError,ROLES,load_data
 from .scoring import slap_points
 from .achievements import Achievements,DEFINITIONS
 from .lab_modes import LabMenu
+from .tutorial import load_lessons
 
 WIDTH,HEIGHT=1280,840
 SETTINGS_VIEW=pygame.Rect(20,100,1240,640)
@@ -65,12 +66,17 @@ class App:
             if isinstance(completed,list):
                 self.preferences['tutorial_completed']=list(dict.fromkeys(x for x in completed if isinstance(x,str)))
         except (OSError,ValueError,TypeError,AttributeError): pass
+        try:
+            self.tutorial_lesson_ids=frozenset(load_lessons(self.root))
+        except (OSError,ValueError,KeyError,TypeError):
+            self.tutorial_lesson_ids=frozenset()
         self.assets.set_sfx_volume(self.preferences['sfx_volume'])
         self.settings_scroll=0
         self._settings_canvas=None
         self._settings_draw_offset=None
         self._settings_snapshot=None
         self.pve_difficulty='medium'
+        self.pve_use_custom_settings=False
         self.config,self.catalog=load_data(root)
         settings=self.root/'saves/settings.json'
         if settings.exists():
@@ -155,14 +161,17 @@ class App:
         self.canvas.blit(layer,rect.topleft)
 
     def build_spotlight_surfaces(self):
-        radius=72
+        # A centered 120 × 185 card fits inside the bright part of the beam.
+        bright_radius=math.ceil(math.hypot(120/2,185/2))
+        feather=24
+        radius=bright_radius+feather
         size=radius*2
         spotlight=pygame.Surface((size,size),pygame.SRCALPHA)
         glow=pygame.Surface((size,size),pygame.SRCALPHA)
         for y in range(size):
             for x in range(size):
                 distance=math.hypot(x-radius,y-radius)
-                strength=max(0.0,min(1.0,1.0-distance/radius))
+                strength=max(0.0,min(1.0,(radius-distance)/feather))
                 strength=strength*strength*(3-2*strength)
                 cut_alpha=round(242*strength)
                 glow_alpha=round(28*strength)
@@ -278,6 +287,9 @@ class App:
     def set_pve_difficulty(self,difficulty):
         if difficulty in ('beginner','medium'):self.pve_difficulty=difficulty
 
+    def toggle_pve_settings(self):
+        self.pve_use_custom_settings=not self.pve_use_custom_settings
+
     def singleplayer(self):
         from .pve import DIFFICULTIES
         level=DIFFICULTIES[self.pve_difficulty]
@@ -302,6 +314,8 @@ class App:
             self.wrap(strategy,x+25,450,505,18,MUTED)
             self.button('開始單人對戰',(x+25,540,505,55),lambda r=role:self.request_pve(r),accent=True)
         self.button('返回主選單',(65,740,240,48),lambda:self.set_scene('menu'))
+        setup='自訂牌組設定' if self.pve_use_custom_settings else '預設牌組設定'
+        self.button(f'目前使用：{setup}',(895,740,305,48),self.toggle_pve_settings)
 
     def tutorial_intro(self):
         self.tutorial.draw_intro()
@@ -351,16 +365,18 @@ class App:
         spacing=78
         self.menu_button('單人模式',(button_x,button_y,button_width,button_height),
                          self.request_start_game,primary=True)
-        self.menu_button('新手教學',(button_x,button_y+spacing,button_width,button_height),
-                         self.start_tutorial)
-        self.menu_button('連線對戰',(button_x,button_y+spacing*2,button_width,button_height),
-                         self.request_online)
+        self.menu_button('連線對戰',(button_x,button_y+spacing,button_width,button_height),
+                         self.request_online,primary=True)
+        tutorial_finished=bool(self.tutorial_lesson_ids) and self.tutorial_lesson_ids.issubset(
+            self.preferences['tutorial_completed'])
+        self.menu_button('新手教學',(button_x,button_y+spacing*2,button_width,button_height),
+                         self.start_tutorial,primary=not tutorial_finished)
         self.menu_button('成就頁面',(button_x,button_y+spacing*3,button_width,button_height),
                          lambda:self.set_scene('achievements'))
         self.menu_button('設定',(button_x,button_y+spacing*4,button_width,button_height),
                          lambda:self.set_scene('settings'))
 
-        hint='操作：滑鼠選牌／按鈕，滾輪捲動手牌，F3 查看紀錄'
+        hint='操作：滑鼠選牌／按鈕，滾輪捲動手牌'
         hint_image=self.assets.font(16).render(hint,True,(71,85,105))
         self.canvas.blit(hint_image,hint_image.get_rect(center=(WIDTH//2,round(HEIGHT*.945))))
 
@@ -816,14 +832,14 @@ class App:
 
     def achievements(self):
         self.text('成就紀錄',50,40,34,CYAN)
+        self.text('僅限單人對戰解鎖。擊敗對手的成就須使用預設牌組設定。',50,86,18,MUTED)
         progress=Achievements(self.root/'saves/achievements.json').unlocked
         for i,(key,(name,description)) in enumerate(DEFINITIONS.items()):
-            y=125+i*130
-            self.panel((50,y,1180,110))
-            self.text(('已解鎖  ' if key in progress else '未解鎖  ')+name,75,y+15,24,
+            y=120+i*77
+            self.panel((50,y,1180,69))
+            self.text(('已解鎖  ' if key in progress else '未解鎖  ')+name,75,y+8,22,
                       GOLD if key in progress else TEXT)
-            self.wrap(description,75,y+57,1110,18,MUTED)
-        self.text('這是測試成就組；解鎖紀錄跨對局保留，雙人共用本機檔案。',50,690,18,MUTED)
+            self.wrap(description,75,y+38,1110,18,MUTED)
         self.button('返回',(50,765,150,48),lambda:self.set_scene('menu'))
 
     def selected_wave_preview(self):
@@ -1061,7 +1077,11 @@ class App:
         anchor=inner.centerx
         pps=52
         left_x=self.camera_x-(anchor-inner.left)/pps
-        visible_end=min(g.stat('duration'),self.camera_x+g.stat('preview',viewer))
+        show_cloud=not self.tutorial or bool(
+            self.tutorial.lesson and self.tutorial.lesson.get('show_unknown_cloud'))
+        visible_end=g.stat('duration')
+        if show_cloud:
+            visible_end=min(visible_end,self.camera_x+g.stat('preview',viewer))
         preview=self.selected_wave_preview()
         preview_samples=[]
         samples=[]
@@ -1151,7 +1171,6 @@ class App:
                 pygame.draw.line(
                     self.canvas,CORAL,(end_px,inner.top),(end_px,inner.bottom),2)
                 self.text('終點',min(end_px+5,inner.right-50),inner.top+4,16,CORAL)
-            self.text('過去 ←',60,125,15,MUTED)
             if preview is not None:
                 pygame.draw.line(self.canvas,CYAN,(150,134),(177,134),2)
                 self.text('目前波形',185,125,15,CYAN)
@@ -1161,8 +1180,7 @@ class App:
                     c for c in g.players[viewer].hand if c.uid==self.selected)
                 self.text('選牌預覽：'+g.catalog[card.definition]['name'],
                           322,125,15,PREVIEW)
-            self.text('落點固定在畫面中央 · 未來 →',665,125,15,GOLD)
-        if hidden_start<inner.right:
+        if show_cloud and hidden_start<inner.right:
             unknown_rect=pygame.Rect(hidden_start,inner.top,
                                      inner.right-hidden_start,inner.height)
             self.draw_unknown_cloud(unknown_rect)
@@ -1203,7 +1221,6 @@ class App:
         self.text(f'第 {g.turn} 回合  /  {PHASES[g.phase]}',40,68,18,MUTED)
         self.text(f'打呼 {g.players[0].score}  :  {g.players[1].score} 巴掌',420,26,26)
         self.text(f'巴掌 {g.slaps_left} 次',790,30,21,CORAL)
-        self.button('紀錄 F3',(1000,25,115,42),self.toggle_log)
         self.button('主選單',(1130,25,110,42),lambda:self.set_scene('menu'))
         if self.online:self.online.banner()
         if self.lab_mode: self.lab_mode.banner()
@@ -1268,9 +1285,6 @@ class App:
                 self.text(hint,avatar_x-hint_width//2,542,14,(142,213,181))
         self.text('打巴掌者',53,738,18,CORAL)
         self.text('打呼者',1133,738,18,CYAN)
-        footer='連線對局 · 回放由主機保存在 saves/replays' if self.online else '教學示範：不儲存正式對局紀錄' if self.tutorial else '完整紀錄：saves/logs/*.jsonl'
-        if not (self.tutorial and self.tutorial.uses_story_template):
-            self.text(footer,40,820,13,MUTED)
 
     def draw_hand(self):
         g=self.game
@@ -1385,8 +1399,7 @@ class App:
         dark_surf.fill(blackout_color)
         mouse_x,mouse_y=self.mouse()
         mx,my=round(mouse_x),round(mouse_y)
-        radius=72
-        spotlight_pos=(mx-radius,my-radius)
+        spotlight_pos=self.spotlight_mask.get_rect(center=(mx,my)).topleft
         dark_surf.blit(self.spotlight_mask,spotlight_pos,
                        special_flags=pygame.BLEND_RGBA_SUB)
         pygame.draw.rect(dark_surf,blackout_color,wave_rect)

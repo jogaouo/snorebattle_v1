@@ -89,6 +89,8 @@ class PvETests(unittest.TestCase):
         self.assertFalse(observation['blind'])  # 電腦只受自己的效果影響。
 
     def test_computer_under_blackout_gets_reproducible_noisy_wave_estimates(self):
+        self.app.toggle_pve_settings()
+        self.app.config['preview']=3
         self.app.start_pve(0)
         game=self.app.game
         game.active=1
@@ -108,6 +110,22 @@ class PvETests(unittest.TestCase):
         self.assertEqual(observation['future'],[])
         self.assertEqual(observation['previews'],{})
         self.assertAlmostEqual(game.y,game.wave.value(game.x))
+
+    def test_setup_toggle_uses_preset_or_custom_configuration(self):
+        app=self.app
+        app.config['period']=17
+        app.catalog['ripple']['copies']=1
+        app.request_start_game()
+        app.render()
+        toggle=next(callback for rect,callback in app.buttons if rect.collidepoint(1100,760))
+        app.start_pve(0)
+        self.assertEqual((app.game.config['period'],app.game.catalog['ripple']['copies']),(12,4))
+        toggle()
+        app.start_pve(0)
+        self.assertEqual((app.game.config['period'],app.game.catalog['ripple']['copies']),(17,1))
+        toggle()
+        app.start_pve(0)
+        self.assertEqual((app.game.config['period'],app.game.catalog['ripple']['copies']),(12,4))
 
     def test_player_blackout_on_computer_keeps_screen_bright_and_shows_hint(self):
         self.app.start_pve(0)

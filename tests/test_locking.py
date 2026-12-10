@@ -49,7 +49,16 @@ class LockingTests(unittest.TestCase):
                 self.assertEqual(state_digest(g),before)
         self.do(g,'discard',g.players[1].hand[-1].uid)
         self.assertEqual(g.players[1].blocked_names,[])
+        pending=list(g.players[1].pending_locked_discards)
+        self.assertTrue(set(pending).issubset({c.uid for c in g.players[1].hand}))
+        self.assertGreaterEqual(len(pending),2)
+        kept=[c.uid for c in g.players[1].hand if c.uid not in pending]
+        g.config['hand_limit']=len(kept)+len(pending)+1
         self.do(g,'to_cards');self.do(g,'skip')
+        self.assertEqual([c.uid for c in g.players[1].hand[:len(kept)]],kept)
+        self.assertEqual(len(g.players[1].hand),g.stat('hand_limit',1))
+        self.assertTrue(set(pending).issubset({c.uid for c in g.discard}))
+        self.assertEqual(g.players[1].pending_locked_discards,[])
         self.assertTrue(all(not g.card_locked(1,c.uid) for c in g.players[1].hand))
 
     def test_no_match_empty_source_and_all_locked_skip(self):
@@ -70,6 +79,9 @@ class LockingTests(unittest.TestCase):
         self.assertTrue(g.card_locked(1,card.uid))
         g.y=50;self.do(g,'slap')
         self.assertEqual(g.players[1].blocked_names,[])
+        self.assertIn(card.uid,g.players[1].pending_locked_discards)
+        self.do(g,'to_cards');self.do(g,'skip')
+        self.assertIn(card,g.discard)
 
     def test_snapshot_hides_unmatched_source_names_and_copies_lock_to_view(self):
         g=self.game(['silence','ripple','swell'],['ripple','quiet']);self.silence(g)

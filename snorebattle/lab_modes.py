@@ -1,5 +1,6 @@
 """回放與人機測試沿用正式 GUI；不改正式成就或設定存檔。"""
 import json
+from copy import deepcopy
 import random
 import sys
 import time
@@ -14,8 +15,17 @@ def bot_root(app): return app.root.parent/'snorebot'
 def bot_modules(app):
     # 外部訓練策略可能仍依賴已移除的道具API，統一使用本版觀察邊界與策略。
     from .ai.policy import Policy,load_profile
-    from .ai.environment import observe,stable_seed
-    return Policy,load_profile,observe,stable_seed
+    from .ai.expert import ExpertPolicy,load_expert,observe
+    from .ai.environment import stable_seed
+    from .ai.search import SearchPolicy,load_search
+    def load(path):
+        data=json.loads(Path(path).read_text(encoding='utf-8-sig'))
+        if data.get('kind')=='search':return load_search(path)
+        return load_expert(path) if data.get('kind')=='expert' else load_profile(path)
+    def policy(data,seed=0):
+        if data.get('kind')=='search':return SearchPolicy(data,seed)
+        return ExpertPolicy(data,seed) if data.get('kind')=='expert' else Policy(data,seed)
+    return policy,load,observe,stable_seed
 
 
 def install_game(app,game):
@@ -34,6 +44,12 @@ class BotMode(ComputerController):
         self.app=app;self.human_role=int(human_role)
         self.profile_path=Path(profile_path)
         self.profile=load_profile(profile_path)
+        if self.profile.get('kind')=='search':
+            self.profile=deepcopy(self.profile)
+            budget=self.profile['search'].get('max_seconds',0)
+            self.profile['search']['max_seconds']=min(.35,budget) if budget>0 else .35
+            from .ai.search import observe as search_observe
+            self.observe=search_observe
         if self.profile['role']==self.human_role: raise ValueError('請選擇另一角色的策略')
         game=Game(app.config,app.catalog,seed=random.SystemRandom().randrange(2**32))
         super().__init__(app,human_role,Policy(self.profile,stable_seed(game.seed,self.profile['role'])),self.observe)
@@ -43,6 +59,8 @@ class BotMode(ComputerController):
     def after_command(self,player,action,uid):
         self.recorder.append(self.app.game,Command(player,action,uid))
         self.recorder.data['commands'][-1]['decision']=self.agent.last_reason if player!=self.human_role else '人類操作'
+        if player!=self.human_role and getattr(self.agent,'last_search',None):
+            self.recorder.data['commands'][-1]['search']=deepcopy(self.agent.last_search)
         self.next_action=pygame.time.get_ticks()+450
         if self.app.game.phase=='ended': self.save()
     def save(self):
@@ -173,10 +191,11 @@ class LabMenu:
         self.page='replays';self.offset=0;self.entries=[]
         root=bot_root(self.app)
         paths=list((self.app.root/'saves/replays').glob('*.json'))+list((self.app.root/'saves/test_replays').glob('*.json'))+list((root/'human_games').glob('*.json'))
-        latest=root/'results/latest.json'
-        if latest.exists():
-            run=Path(json.loads(latest.read_text(encoding='utf-8'))['path'])
-            paths+=list((run/'replays').glob('*.json'))
+        for name in ('latest.json','expert-latest.json','search-latest.json'):
+            latest=root/'results'/name
+            if latest.exists():
+                run=Path(json.loads(latest.read_text(encoding='utf-8'))['path'])
+                paths+=list((run/'replays').glob('*.json'))
         for path in sorted(paths,reverse=True):
             try:
                 data=json.loads(path.read_text(encoding='utf-8-sig'))
