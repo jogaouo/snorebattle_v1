@@ -223,15 +223,20 @@ class Game:
         self.phase='action'
         self.emit('landed',y=self.y,stationary=stationary)
         if self.active==0 and self.config['snore_turn_score']>0:
-            points=self.award_score(0,self.config['snore_turn_score'],source='snore_turn')
-            if points:
-                self.emit('snore_turn_scored',points=points)
+            self.award_snore_score(self.config['snore_turn_score'],'snore_turn','snore_turn_scored')
+
+    def award_snore_score(self,base,source,event_type):
+        bonuses=[effect.params.get('amount',1) for effect in self.effects
+                 if effect.kind=='score_bonus' and effect.active(self.x) and effect.target in (None,0)]
+        points=self.award_score(0,base,source=source)
+        if source=='snore_action':
+            self.role_used=True
+        if points or source=='snore_action':
+            self.emit(event_type,points=points,y=self.y,base_points=base,bonuses=bonuses)
 
     def score(self):
         self._require(self.active==0 and self.eligible(),'目前不能取得打呼分數')
-        points=self.award_score(0,self.config['snore_score'],source='snore_action')
-        self.role_used=True
-        self.emit('snore_scored',points=points,y=self.y)
+        self.award_snore_score(self.config['snore_score'],'snore_action','snore_scored')
 
     def action_exchange(self,uid):
         self._require(self.active==0 and self.eligible(),'目前不能行動換牌')

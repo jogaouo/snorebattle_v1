@@ -256,6 +256,32 @@ class UITests(unittest.TestCase):
             app.command('play')
             sound.assert_called_once_with('card')
 
+    def test_snore_score_animation_reveals_bonuses_before_updating_scoreboard(self):
+        app=self.app
+        game=app.game
+        game.y=game.config['amplitude']
+        for _ in range(3):
+            game.apply_effect(dict(kind='score_bonus',target='self',amount=5))
+        before=game.players[0].score
+        with patch('pygame.time.get_ticks',return_value=1000):
+            app.command('score')
+            self.assertEqual(app.displayed_snore_score(),before)
+            app.render()
+        self.assertEqual(game.players[0].score,before+25)
+        animation=app.snore_score_animations[0]
+        self.assertEqual(animation['parts'],[10,5,5,5])
+        now=int(animation['end'])+1
+        with patch('pygame.time.get_ticks',return_value=now):
+            self.assertEqual(app.displayed_snore_score(),before+25)
+            app.camera_from=0
+            app.camera_target=1.5
+            app.camera_started=now
+            app.camera_duration=650
+            game.emit('snore_turn_scored',points=1)
+            app.events()
+        self.assertEqual(app.snore_score_animations[0]['parts'],[1])
+        self.assertEqual(app.snore_score_animations[0]['start'],now+650)
+
     def test_score_sound_plays_only_when_points_are_gained(self):
         app=self.app
         self.assertIn('score',app.assets.sounds)
@@ -312,6 +338,45 @@ class UITests(unittest.TestCase):
         self.assertEqual(app.preferences['sfx_volume'],1)
         app.assets.sound('card')
         fake_sound.play.assert_called_once()
+
+    def test_eligible_snorer_must_confirm_before_skipping_action(self):
+        app=self.app
+        app.game.y=app.game.config['amplitude']
+        app.render()
+        next(callback for rect,callback in app.buttons if rect.collidepoint(1100,495))()
+        self.assertEqual(app.game.phase,'action')
+        app.render()
+        self.assertEqual(len(app.buttons),2)
+        app.close_cards_confirmation()
+        self.assertEqual(app.game.phase,'action')
+        app.request_cards_phase()
+        app.render()
+        next(callback for rect,callback in app.buttons if rect.collidepoint(740,465))()
+        self.assertEqual(app.game.phase,'cards')
+
+    def test_match_ending_defers_achievement_toast_until_result_reveal_finishes(self):
+        from snorebattle.ending import DARKEN_MS,COUNT_MS,FINAL_SCORE_HOLD_MS,TOTAL_MS
+        app=self.app
+        app.game.players[0].score=12
+        app.game.players[1].score=34
+        with patch('pygame.time.get_ticks',return_value=1000):
+            app.game.finish()
+            app.events()
+            app.render()
+        self.assertFalse(app.message)
+        self.assertEqual(app.match_ending.winner,1)
+        self.assertEqual(app.buttons,[])
+        with patch('pygame.time.get_ticks',return_value=1000+DARKEN_MS+COUNT_MS+FINAL_SCORE_HOLD_MS-1):
+            app.render()
+        self.assertEqual(app.match_ending.last_counts,[12,34])
+        self.assertTrue(app.game.achievements.new)
+        with patch('pygame.time.get_ticks',return_value=1000+TOTAL_MS):
+            app.render()
+        self.assertIn('初次入夢',app.message)
+        self.assertFalse(app.game.achievements.new)
+        self.assertEqual(len(app.buttons),1)
+        app.buttons[0][1]()
+        self.assertEqual(app.scene,'menu')
 
     def test_initial_action_and_center_marker(self):
         self.app.game.y=0

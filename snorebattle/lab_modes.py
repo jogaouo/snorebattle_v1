@@ -35,6 +35,7 @@ def install_game(app,game):
     app.selected=None;app.detail_scroll=0;app.hand_offset=0
     app._preview_key=None;app._preview_wave=None
     app.seen_events=len(game.events);app.log_open=False
+    app.snore_score_animations.clear()
     app.message='';app.message_until=0
 
 class BotMode(ComputerController):
@@ -125,6 +126,7 @@ class ReplayMode:
         previous=self.app.game.x
         try:
             if delta<0:
+                self.app.snore_score_animations.clear()
                 self.replay.seek(self.replay.cursor-1)
                 self.app.game=self.replay.game
                 self.app.camera_x=self.app.camera_from=self.app.camera_target=self.app.game.x

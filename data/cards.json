@@ -3,7 +3,7 @@
     "id": "ripple",
     "name": "夢中漣漪",
     "category": "波形",
-    "description": "未來 18 秒疊加振幅 45、週期 5 的 sin 波。",
+    "description": "疊加一個sin波-持續18秒",
     "copies": 3,
     "effects": [
       {
@@ -18,7 +18,7 @@
     "id": "ripple_reverse",
     "name": "夢中逆流",
     "category": "波形",
-    "description": "未來 18 秒疊加振幅 -45、週期 5 的 sin 波；起始朝下。",
+    "description": "疊加一個反sin波-持續18秒",
     "copies": 3,
     "effects": [
       {
@@ -33,7 +33,7 @@
     "id": "swell",
     "name": "呼聲加倍",
     "category": "波形",
-    "description": "未來 6 秒，將當時的整體波形放大 2 倍。",
+    "description": "波形放大2倍-持續6秒",
     "copies": 3,
     "effects": [
       {
@@ -47,7 +47,7 @@
     "id": "quiet",
     "name": "輕聲細語",
     "category": "波形",
-    "description": "未來 6 秒，將當時的整體波形縮小為 0.5 倍。",
+    "description": "波形縮小為0.5倍-持續6秒",
     "copies": 2,
     "effects": [
       {
@@ -61,7 +61,7 @@
     "id": "amplitude",
     "name": "深沉呼吸",
     "category": "波形",
-    "description": "永久將基礎振幅乘 1.5；閾值不變，巴掌可清除。",
+    "description": "基礎振幅乘1.5-永久",
     "copies": 3,
     "effects": [
       {
@@ -74,17 +74,17 @@
     "id": "period",
     "name": "急促呼吸",
     "category": "波形",
-    "description": "落點非負時，永久將基礎週期乘 0.7；負值時改為除以 0.7。從出牌位置接續相位，巴掌可清除。",
+    "description": "落點為正基礎週期乘0.5；為負乘2-永久",
     "copies": 2,
     "effects": [
       {
         "kind": "base_period",
-        "factor": 0.7,
+        "factor": 0.5,
         "when": "landing_nonnegative"
       },
       {
         "kind": "base_period",
-        "factor": 1.4285714285714286,
+        "factor": 2,
         "when": "landing_negative"
       }
     ]
@@ -93,7 +93,7 @@
     "id": "invert",
     "name": "翻個身",
     "category": "波形",
-    "description": "永久將整體波形上下顛倒；再翻一次可翻回，巴掌可清除。",
+    "description": "將波形上下顛倒",
     "copies": 3,
     "effects": [
       {
@@ -106,7 +106,7 @@
     "id": "forecast",
     "name": "預知夢",
     "category": "功能",
-    "description": "自己的未來波形可見範圍永久增加 1 秒；不會被巴掌清除。",
+    "description": "未來可見範圍增加1秒",
     "copies": 2,
     "effects": [
       {
@@ -121,7 +121,7 @@
     "id": "pocket",
     "name": "睡衣口袋",
     "category": "功能",
-    "description": "自己的手牌上限永久增加 1；不會被巴掌清除。",
+    "description": "手牌上限加1",
     "copies": 2,
     "effects": [
       {
@@ -134,9 +134,9 @@
   },
   {
     "id": "slow",
-    "name": "慢一拍",
+    "name": "快一拍",
     "category": "功能",
-    "description": "雙方落點間隔永久增加 0.5 秒；不會被巴掌清除。",
+    "description": "落點間隔增加0.5秒",
     "copies": 2,
     "effects": [
       {
@@ -149,9 +149,9 @@
   },
   {
     "id": "fast",
-    "name": "快一拍",
+    "name": "慢一拍",
     "category": "功能",
-    "description": "雙方落點間隔永久減少 0.5 秒，最少 0.5；不會被巴掌清除。",
+    "description": "落點間隔減少0.5秒",
     "copies": 2,
     "effects": [
       {
@@ -166,7 +166,7 @@
     "id": "long",
     "name": "漫漫長夜",
     "category": "功能",
-    "description": "遊戲終點增加 6 秒；不會被巴掌清除。",
+    "description": "遊戲終點增加6秒",
     "copies": 2,
     "effects": [
       {
@@ -181,7 +181,7 @@
     "id": "short",
     "name": "天快亮了",
     "category": "功能",
-    "description": "遊戲終點減少 6 秒；不會被巴掌清除。",
+    "description": "遊戲終點減少6秒",
     "copies": 2,
     "effects": [
       {
@@ -196,7 +196,7 @@
     "id": "bonus",
     "name": "好夢加分",
     "category": "功能",
-    "description": "自己每次得分+5，包含回合自動得分、行動得分與巴掌；不會被巴掌清除。",
+    "description": "得分額外+5",
     "copies": 2,
     "effects": [
       {
@@ -211,7 +211,7 @@
     "id": "shuffle",
     "name": "夢境重整",
     "category": "功能",
-    "description": "非負：重整自己的手牌；負數：上限+1，不被巴掌清除。",
+    "description": "落點為正重整手牌；為負手牌上限+1",
     "copies": 2,
     "effects": [
       {
@@ -232,7 +232,7 @@
     "id": "blackout",
     "name": "關燈",
     "category": "特殊",
-    "description": "接下來 5 秒，對手的畫面會變暗，可移動手電筒照亮手牌。落點仍可見，波形（含未來與選牌預覽）會被遮住。",
+    "description": "對手畫面變暗且看不到波型-持續5秒",
     "copies": 2,
     "effects": [
       {
@@ -246,7 +246,7 @@
     "id": "silence",
     "name": "安靜一點！",
     "category": "特殊",
-    "description": "依出牌後、補牌前自己剩餘手牌的牌名，封鎖對手下個回合的所有同名牌。被封鎖的牌不能選取、出牌或棄牌；對手再下一個回合開始時，會自動棄掉這些牌，再補到當前手牌上限。",
+    "description": "依據自己剩餘手牌封鎖對手所有同名牌，再下一回合將被封鎖的牌棄掉",
     "copies": 2,
     "effects": [
       {
@@ -259,7 +259,7 @@
     "id": "stagnation",
     "name": "停滯不前",
     "category": "特殊",
-    "description": "對手下一次落點不向前移動，停在你目前的橫軸位置，高度依當時波形計算。只生效一次，之後恢復正常前進。",
+    "description": "對手下一次落點不向前移動",
     "copies": 2,
     "effects": [
       {

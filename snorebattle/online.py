@@ -108,6 +108,7 @@ class Online:
                 a=self.app; old=a.game; self.last_revision=game.revision
                 self.pending=False; self.status='已連線'
                 if old is None:
+                    a.snore_score_animations.clear()
                     a.game=game; a.scene='battle'; a.seen_events=len(game.events)
                     a.camera_x=a.camera_from=a.camera_target=game.x
                 else:

@@ -92,6 +92,7 @@ class Tutorial:
         a.selected=None;a.detail_scroll=0;a.hand_offset=0
         a._preview_key=None;a._preview_wave=None;a.log_open=False
         a.seen_events=len(game.events);a.message='';a.message_until=0
+        a.snore_score_animations.clear()
         a.camera_duration=650;a.camera_x=a.camera_from=a.camera_target=game.x
         self.enter_step()
 
@@ -172,9 +173,10 @@ class Tutorial:
     def after_command(self,actor,action,uid):
         now=pygame.time.get_ticks();game=self.app.game
         if action in ('score','slap') and not (self.uses_story_template and actor!=self.role):
-            kind='snore_scored' if action=='score' else 'slapped'
-            event=next(e for e in reversed(game.events) if e['type']==kind)
-            self.animation=dict(kind='score',text=f'+{event["points"]} 分',start=now)
+            self.animation=None
+            if action=='slap':
+                event=next(e for e in reversed(game.events) if e['type']=='slapped')
+                self.animation=dict(kind='score',text=f'+{event["points"]} 分',start=now)
             self.block_until=now+650
         elif action=='play' and not (self.uses_story_template and actor!=self.role):
             event=next(e for e in reversed(game.events) if e['type']=='card_played' and e['card_uid']==uid)
@@ -346,7 +348,7 @@ class Tutorial:
         elif presentation in ('locate_score','locate_slap'):self.draw_score_location()
         a.panel((30,8,1220,102),PANEL)
         a.text(f'{self.lesson["title"]} · {self.step_index+1}/{len(self.lesson["steps"])}',48,17,22,GOLD)
-        a.text(f'打呼 {g.players[0].score}：{g.players[1].score} 巴掌',770,19,19,CYAN)
+        a.text(f'巴掌 {g.players[1].score}：{a.displayed_snore_score()} 打呼',770,19,19,CYAN)
         role_lesson=self.uses_story_template
         if role_lesson:
             if self.error:
@@ -661,10 +663,10 @@ class Tutorial:
             rects={'score':(45,475,150,46),'slap':(45,475,225,46),'to_cards':(1010,475,225,46),'play':(650,475,180,46)}
             focus=[rects[step['action']]]
         elif step['kind']=='select':
-            if step.get('quiz'):focus=[(205,576,610,185)]
+            if step.get('quiz'):focus=[(205,566,610,195)]
             else:
-                uid=self.card_uid(step['card']);index=next(i for i,c in enumerate(a.game.players[self.role].hand) if c.uid==uid)
-                focus=[(249+(index-a.hand_offset)*134,576,120,185)]
+                rect=a._hand_card_rects.get(self.card_uid(step['card']))
+                if rect:focus=[rect]
         for rect in focus:pygame.draw.rect(a.canvas,GOLD,pygame.Rect(rect).inflate(8,8),3,border_radius=10)
 
     def draw_info_card(self):

@@ -7,6 +7,7 @@ import random
 import pygame
 from .assets import Assets
 from . import glide
+from .ending import MatchEnding
 from .core import Game,Command,RuleError,ROLES,load_data
 from .scoring import slap_points
 from .achievements import Achievements,DEFINITIONS
@@ -23,6 +24,8 @@ MENU_TEAL=(45,212,191); MENU_BLUE=(56,189,248)
 CATEGORIES={'波形':CYAN,'功能':(146,180,255),'特殊':(200,157,247)}
 PHASES={'landing':'落點','action':'行動','cards':'出牌','handoff':'換人','ended':'結算'}
 SCORE_EVENTS=('snore_scored','slapped')  # 打呼者每回合自動得分不播放得分音效
+SCORE_FLIGHT_MS=650
+SCORE_FADE_MS=700
 EVENT_NAMES={'card_played':'出牌','card_discarded':'棄牌','landed':'落點','slapped':'打巴掌',
  'snore_turn_scored':'打呼回合得分','snore_scored':'打呼得分','deck_shuffled':'洗牌',
  'effects_cleared':'清除可重置效果','cards_drawn':'抽牌','turn_started':'回合開始',
@@ -116,6 +119,9 @@ class App:
         self.message_until=0
         self.log_open=False
         self.seen_events=0
+        self.cards_confirmation=None
+        self.match_ending=None
+        self.snore_score_animations=[]
         self.flash_until=0
         self.camera_x=0.0
         self.camera_from=0.0
@@ -214,6 +220,35 @@ class App:
         self.message=message
         self.message_until=pygame.time.get_ticks()+6000
 
+    def request_cards_phase(self):
+        game=self.game
+        if game.active==0 and game.eligible():
+            self.cards_confirmation=(game,game.revision)
+            self.buttons.clear()
+        else:
+            self.command('to_cards')
+
+    def close_cards_confirmation(self,proceed=False):
+        pending=self.cards_confirmation
+        self.cards_confirmation=None
+        self.buttons.clear()
+        if proceed and self.game is not None and pending==(self.game,self.game.revision):
+            self.command('to_cards')
+
+    def draw_cards_confirmation(self):
+        if self.cards_confirmation is None:return
+        if self.scene!='battle' or self.game is None or self.cards_confirmation!=(self.game,self.game.revision):
+            self.cards_confirmation=None
+            return
+        self.buttons.clear()
+        self.translucent_rect((0,0,WIDTH,HEIGHT),(0,0,0),165)
+        self.panel((365,320,550,194))
+        self.text('目前可以行動',397,342,29,GOLD)
+        self.text('確定要直接前往出牌階段嗎？',397,390,22)
+        self.menu_button('取消',(397,447,190,43),self.close_cards_confirmation)
+        self.menu_button('直接前往出牌階段',(607,447,276,43),
+                         lambda:self.close_cards_confirmation(True),primary=True)
+
     def command(self,action):
         g=self.game
         if self.online:
@@ -254,27 +289,99 @@ class App:
         self.camera_x=self.camera_from+(self.camera_target-self.camera_from)*weight
 
     def events(self):
-        played=False
         for event in self.game.events[self.seen_events:]:
             if event['type']=='slapped':
                 self.assets.sound('slap')
                 self.flash_until=pygame.time.get_ticks()+650
             elif event['type']=='card_played':
                 self.assets.sound('card')
-                played=True
-            elif event['type']=='landed' and played:
+            elif event['type']=='landed':
                 if not event.get('stationary') and self.camera_moving() and self.blackout_scope() is None:
                     duration=self.camera_duration/1000
                     heights=glide.camera_path(self.game.wave.value,self.camera_from,self.camera_target,duration)
                     self.assets.play_glide(heights,duration)
-                played=False
             if event['type'] in SCORE_EVENTS and event.get('points',0)>0:
                 self.assets.sound('score')
+            if event['type'] in ('snore_scored','snore_turn_scored') and event['points']>0:
+                self.animate_snore_score(event)
         self.seen_events=len(self.game.events)
+        if self.game.phase!='ended' or not self.has_match_ending():
+            self.show_achievements()
+
+    def has_match_ending(self):
+        return self.tutorial is None and (self.lab_mode is None or self.lab_mode.kind!='replay')
+
+    def show_achievements(self):
         if self.game.achievements.new:
             if (self.lab_mode is None or self.lab_mode.kind=='pve') and self.tutorial is None:
                 self.notify('成就解鎖：'+'、'.join(self.game.achievements.new))
             self.game.achievements.new.clear()
+
+    def draw_match_ending(self):
+        if (self.scene!='battle' or self.game is None or self.game.phase!='ended'
+                or not self.has_match_ending()):
+            self.match_ending=None
+            return False
+        now=pygame.time.get_ticks()
+        if self.match_ending is None or self.match_ending.game is not self.game:
+            self.match_ending=MatchEnding(self.game,now)
+        animated=self.match_ending.draw(self,now,ROLES,(CYAN,CORAL))
+        if not animated:self.show_achievements()
+        return animated
+
+    def animate_snore_score(self,event):
+        points=event['points']
+        parts=[part for part in (event.get('base_points',points),*event.get('bonuses',[])) if part]
+        stagger=min(70,280/max(1,len(parts)-1))
+        start=pygame.time.get_ticks()
+        if self.camera_moving():
+            start=max(start,self.camera_started+self.camera_duration)
+        particle_lifetime=SCORE_FLIGHT_MS+SCORE_FADE_MS
+        velocities=[]
+        for _ in parts:
+            angle=math.radians(random.uniform(50,130))
+            speed=random.uniform(200,245)
+            velocities.append((speed*math.cos(angle),speed*math.sin(angle)))
+        self.snore_score_animations.append(dict(
+            start=start,end=start+stagger*(len(parts)-1)+particle_lifetime,stagger=stagger,
+            parts=parts,rotations=[random.choice((-1,1))*random.uniform(10,24) for _ in parts],
+            velocities=velocities,
+            points=points,x=event.get('x',self.game.x),y=event.get('y',self.game.y)))
+
+    def displayed_snore_score(self):
+        now=pygame.time.get_ticks()
+        self.snore_score_animations[:]=[item for item in self.snore_score_animations if item['end']>now]
+        return self.game.players[0].score-sum(item['points'] for item in self.snore_score_animations)
+
+    def draw_snore_score_animation(self):
+        if not self.snore_score_animations:return
+        now=pygame.time.get_ticks()
+        inner,left_x,pps,scale,cy=self.score_graph_geometry
+        for item in self.snore_score_animations:
+            x=inner.left+(item['x']-left_x)*pps
+            y=cy-item['y']*scale
+            for index,part in enumerate(item['parts']):
+                elapsed=now-item['start']-index*item['stagger']
+                fade_start=SCORE_FLIGHT_MS
+                if not 0<=elapsed<fade_start+SCORE_FADE_MS:continue
+                t=elapsed/1000
+                vx,vy=item['velocities'][index]
+                fade=max(0,elapsed-fade_start)/SCORE_FADE_MS
+                drop=200*t*t-vy*t
+                font=self.assets.font(25 if abs(part)<=1 else 31)
+                was_bold=font.get_bold()
+                font.set_bold(True)
+                try:
+                    rendered=font.render(f'{part:+g}',True,CYAN)
+                finally:
+                    font.set_bold(was_bold)
+                rendered=pygame.transform.rotozoom(rendered,item['rotations'][index],1)
+                rendered.set_alpha(round(255*(1-fade)))
+                rect=rendered.get_rect(center=(round(x+vx*t),round(y+drop)))
+                visible=rect.clip(inner)
+                if visible:
+                    source=visible.move(-rect.x,-rect.y)
+                    self.canvas.blit(rendered,visible.topleft,source)
 
     def request_online(self):
         from .online import Online
@@ -353,6 +460,7 @@ class App:
         self._preview_wave=None
         self.hand_offset=0
         self.seen_events=len(self.game.events)
+        self.snore_score_animations.clear()
         self.log_open=False
 
     def restart_match(self):
@@ -1121,6 +1229,7 @@ class App:
                   +[abs(y)*1.1 for _,_,y in preview_samples])
         scale=(inner.height/2-12)/max_y
         cy=inner.centery
+        self.score_graph_geometry=(inner,left_x,pps,scale,cy)
         band=g.config['amplitude']*scale
         hidden_start=max(inner.left,min(inner.right,anchor+g.stat('preview',viewer)*pps))
         self._graph_glow_points=[]
@@ -1244,7 +1353,7 @@ class App:
         color=CYAN if g.active==0 else CORAL
         self.text(f'{ROLES[g.active]} 的回合',40,22,29,color)
         self.text(f'第 {g.turn} 回合  /  {PHASES[g.phase]}',40,68,18,MUTED)
-        self.text(f'打呼 {g.players[0].score}  :  {g.players[1].score} 巴掌',420,26,26)
+        self.text(f'巴掌 {g.players[1].score}  :  {self.displayed_snore_score()} 打呼',420,26,26)
         self.text(f'巴掌 {g.slaps_left} 次',790,30,21,CORAL)
         self.button('主選單',(1130,25,110,42),lambda:self.set_scene('menu'))
         if self.online:self.online.banner()
@@ -1274,7 +1383,7 @@ class App:
                             accent=True,disabled_ready=g.eligible())
             else:
                 self.button('打巴掌！',(45,475,225,46),lambda:self.command('slap'),g.eligible(),True)
-            self.button('前往出牌階段',(1010,475,225,46),lambda:self.command('to_cards'),accent=True)
+            self.button('前往出牌階段',(1010,475,225,46),self.request_cards_phase,accent=True)
         elif g.phase=='cards':
             guided_role=bool(self.tutorial and self.tutorial.uses_story_template)
             self.text('選一張手牌，再按「出牌並補滿」。' if guided_role else '選一張手牌，再出牌或換牌；也可以略過。',45,482,19)
@@ -1320,7 +1429,8 @@ class App:
         self.button('‹',(165,625,30,56),lambda:self.scroll_hand(-1),self.hand_offset>0)
         self.button('›',(830,625,30,56),lambda:self.scroll_hand(1),self.hand_offset+4<len(hand))
         # 四張完整手牌；前後仍有牌時，在左右邊界各露出局部。
-        viewport=pygame.Rect(205,576,610,185)
+        selected_lift=10
+        viewport=pygame.Rect(205,576-selected_lift,610,185+selected_lift)
         previous_clip=self.canvas.get_clip()
         self.canvas.set_clip(viewport.clip(previous_clip))
         try:
@@ -1330,8 +1440,8 @@ class App:
                 card=hand[index]
                 i=index-self.hand_offset
                 definition=g.catalog[card.definition]
-                rect=pygame.Rect(249+i*134,576,120,185)
                 selected=card.uid==self.selected
+                rect=pygame.Rect(249+i*134,576-(selected_lift if selected else 0),120,185)
                 self.panel(rect,(43,62,82) if selected else PANEL)
                 accent=CATEGORIES[definition['category']]
                 upcoming=(self.lab_mode is not None and self.lab_mode.kind=='replay'
@@ -1493,8 +1603,11 @@ class App:
         if self.scene=='battle' and self.tutorial:self.tutorial.draw_overlay()
         if self.scene=='battle' and self.online:self.online.draw_turn_notice()
         if self.scene=='battle' and self.lab_mode and self.lab_mode.kind=='pve':self.lab_mode.draw_turn_notice()
+        if self.scene=='battle':self.draw_snore_score_animation()
         if self.scene=='battle' and self.log_open: self.log_panel()
-        if self.message and pygame.time.get_ticks()<self.message_until:
+        self.draw_cards_confirmation()
+        ending_active=self.draw_match_ending()
+        if not ending_active and self.message and pygame.time.get_ticks()<self.message_until:
             self.panel((300,7,680,46),(66,65,46),9)
             self.text(self.message[:40],318,18,18,GOLD)
         sw,sh=self.screen.get_size()
@@ -1519,6 +1632,11 @@ class App:
 
     def handle(self,event):
         if self.online and self.online.handle(event):return
+        if self.cards_confirmation is not None:
+            if event.type==pygame.KEYDOWN:
+                if event.key==pygame.K_ESCAPE:self.close_cards_confirmation()
+                return
+            if event.type==pygame.MOUSEWHEEL:return
         if event.type==pygame.QUIT:
             if self.lab_mode and self.lab_mode.kind in ('bot','pve'): self.lab_mode.save()
             self.running=False
