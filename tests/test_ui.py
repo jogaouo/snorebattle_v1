@@ -13,7 +13,13 @@ if sys.platform=='win32' and sys.version_info[:2]==(3,12):
     sys.path.insert(0,str(ROOT/'.vendor'))
 try:
     import pygame
-    from snorebattle.app import App,CYAN,GOLD,PREVIEW,HEIGHT,MENU_BG_TOP,MENU_BG_BOTTOM,initial_window_size
+    from snorebattle.app import App,CYAN,GOLD,PREVIEW,TEXT,HEIGHT,MENU_BG_TOP,MENU_BG_BOTTOM,initial_window_size
+    from snorebattle.card_visuals import (
+        CARD_VISUAL_RENDERERS,
+        compute_card_visual_layout,
+        has_card_visual,
+        render_card_visual,
+    )
     from snorebattle.core import Game,Card
 except ModuleNotFoundError:
     pygame=None
@@ -30,6 +36,164 @@ class UITests(unittest.TestCase):
 
     def tearDown(self):
         pygame.quit()
+
+    def test_quiet_card_name_is_centered_without_an_icon(self):
+        app=self.app
+        game=app.game
+        game.players[0].hand=[Card(game.card_count+1,'quiet')]
+        app.selected=None
+        app.canvas.fill((0,0,0))
+        app.draw_hand()
+
+        rect=pygame.Rect(249,576,120,185)
+        text_pixels=[
+            (x,y) for x in range(rect.left,rect.right)
+            for y in range(rect.top,rect.bottom)
+            if tuple(app.canvas.get_at((x,y)))[:3]==TEXT
+        ]
+        self.assertTrue(text_pixels)
+        bounds=pygame.Rect(
+            min(x for x,y in text_pixels),min(y for x,y in text_pixels),
+            max(x for x,y in text_pixels)-min(x for x,y in text_pixels)+1,
+            max(y for x,y in text_pixels)-min(y for x,y in text_pixels)+1)
+        self.assertLessEqual(abs(bounds.centerx-rect.centerx),1)
+        self.assertLessEqual(abs(bounds.centery-rect.centery),1)
+
+    def test_card_visual_layout_and_ripple_renderer(self):
+        app=self.app
+        card_rect=pygame.Rect(249,576,120,185)
+        title=app.assets.font(22).render('夢中漣漪',True,TEXT)
+        title_rect,icon_rect=compute_card_visual_layout(
+            card_rect,title.get_size())
+        self.assertEqual(title_rect.center,
+                         (card_rect.centerx,card_rect.top+int(card_rect.height*.18)))
+        self.assertGreaterEqual(title_rect.top,card_rect.top+10)
+        self.assertGreaterEqual(icon_rect.top,title_rect.bottom+8)
+        self.assertEqual(icon_rect.left,
+                         card_rect.left+max(10,int(card_rect.width*.1)))
+        self.assertEqual(icon_rect.right,
+                         card_rect.right-max(10,int(card_rect.width*.1)))
+        self.assertEqual(
+            icon_rect.bottom,
+            card_rect.bottom-max(12,int(card_rect.height*.08)))
+        self.assertGreaterEqual(
+            icon_rect.top,card_rect.top+int(card_rect.height*.29))
+        self.assertTrue(has_card_visual('ripple'))
+        self.assertFalse(has_card_visual('quiet'))
+
+        icon=pygame.Surface(icon_rect.size,pygame.SRCALPHA)
+        local_icon=pygame.Rect((0,0),icon_rect.size)
+
+        def render_at(ticks):
+            icon.fill((0,0,0,0))
+            with patch('pygame.time.get_ticks',return_value=ticks):
+                render_card_visual(icon,'ripple',local_icon)
+            return icon.copy()
+
+        first=render_at(0)
+        second=render_at(250)
+        self.assertNotEqual(
+            pygame.image.tobytes(first,'RGBA'),
+            pygame.image.tobytes(second,'RGBA'))
+        for x in (0,icon_rect.width-1):
+            self.assertLess(
+                max(first.get_at((x,y)).a for y in range(icon_rect.height)),10)
+
+        center_y=icon_rect.height/2
+        wave_range=range(
+            int(center_y-icon_rect.height*.17-5),
+            int(center_y+icon_rect.height*.17+6))
+
+        def crest_x(frame):
+            pixels=[
+                (x,y) for x in range(40,81) for y in wave_range
+                if frame.get_at((x,y)).a>=170
+            ]
+            self.assertTrue(pixels)
+            crest_y=min(y for _,y in pixels)
+            return sum(x for x,y in pixels if y<=crest_y+1)/sum(
+                1 for _,y in pixels if y<=crest_y+1)
+
+        self.assertGreater(crest_x(first),crest_x(second)+5)
+
+        dim=render_at(1309)
+        bright=render_at(436)
+        plus_center=(icon_rect.width//2,round(center_y))
+        self.assertGreater(
+            bright.get_at(plus_center).a,dim.get_at(plus_center).a+100)
+        for dx,dy in [(-6.5,0),(6.5,0),(0,-6.5),(0,6.5)]:
+            x=round(plus_center[0]+dx)
+            y=round(plus_center[1]+dy)
+            self.assertGreater(
+                max(bright.get_at((px,py)).a
+                    for px in range(x-1,x+2) for py in range(y-1,y+2)),180)
+
+    def test_card_visual_renderer_clips_to_icon_rect(self):
+        target=pygame.Surface((40,40),pygame.SRCALPHA)
+        target.fill((8,12,16,255))
+        icon_rect=pygame.Rect(10,11,12,13)
+        before=target.copy()
+
+        def draw_overflow(canvas,t,theme_color):
+            pygame.draw.rect(
+                canvas,(220,40,40,255),
+                (-10,-10,canvas.get_width()+20,canvas.get_height()+20))
+
+        with patch.dict(CARD_VISUAL_RENDERERS,{'overflow_probe':draw_overflow}):
+            render_card_visual(target,'overflow_probe',icon_rect)
+
+        self.assertNotEqual(target.get_at(icon_rect.center),before.get_at(icon_rect.center))
+        for x in range(target.get_width()):
+            for y in range(target.get_height()):
+                if not icon_rect.collidepoint(x,y):
+                    self.assertEqual(target.get_at((x,y)),before.get_at((x,y)))
+
+    def test_debug_icon_bounds_draws_a_dashed_safe_frame(self):
+        target=pygame.Surface((40,40),pygame.SRCALPHA)
+        icon_rect=pygame.Rect(10,11,12,13)
+        with patch.dict(CARD_VISUAL_RENDERERS,{'empty_probe':lambda *_:None}), \
+             patch('snorebattle.card_visuals.DEBUG_ICON_BOUNDS',True):
+            render_card_visual(target,'empty_probe',icon_rect)
+        self.assertGreater(target.get_at(icon_rect.topleft).a,0)
+        self.assertEqual(target.get_at((icon_rect.left+4,icon_rect.top)).a,0)
+
+    def test_ripple_card_wave_is_revealed_only_in_blackout_spotlight(self):
+        app=self.app
+        game=app.game
+        game.players[0].hand=[Card(game.card_count+1,'ripple')]
+        app.selected=None
+        rect=pygame.Rect(249,576,120,185)
+        title=app.assets.font(22).render('夢中漣漪',True,TEXT)
+        _,icon_rect=compute_card_visual_layout(rect,title.get_size())
+        icon=pygame.Surface(icon_rect.size,pygame.SRCALPHA)
+        local_icon=pygame.Rect((0,0),icon_rect.size)
+        with patch('pygame.time.get_ticks',return_value=0):
+            render_card_visual(icon,'ripple',local_icon)
+            center_y=icon_rect.height/2
+            amplitude=min(icon_rect.height*.17,icon_rect.width*.22)
+            wave_y_range=range(int(center_y-amplitude-5),
+                               int(center_y+amplitude+6))
+            candidates=[
+                (x,y,icon.get_at((x,y)).a)
+                for x in range(20,34) for y in wave_y_range
+            ]
+            x,y,_=max(candidates,key=lambda point:point[2])
+            wave_spotlight=(icon_rect.left+x,icon_rect.top+y)
+            plus_spotlight=(icon_rect.centerx,
+                            round(icon_rect.top+icon_rect.height*.5))
+            with patch.object(app,'mouse',return_value=(0,0)):
+                app.render()
+            app.game.apply_effect(dict(kind='blackout',duration=6,target='self'))
+            with patch.object(app,'mouse',return_value=(0,0)):
+                app.render()
+            dark_wave=sum(app.canvas.get_at(wave_spotlight)[:3])
+            dark_plus=sum(app.canvas.get_at(plus_spotlight)[:3])
+            with patch.object(app,'mouse',return_value=plus_spotlight):
+                app.render()
+            lit_wave=sum(app.canvas.get_at(wave_spotlight)[:3])
+            lit_plus=sum(app.canvas.get_at(plus_spotlight)[:3])
+        self.assertGreater(lit_wave,dark_wave+50)
+        self.assertGreater(lit_plus,dark_plus+50)
 
     def test_small_desktop_fits_window_and_preserves_click_mapping(self):
         self.assertEqual(initial_window_size((1920,1080)),(1280,840))
