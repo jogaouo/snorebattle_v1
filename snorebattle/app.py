@@ -13,6 +13,12 @@ from .scoring import slap_points
 from .achievements import Achievements,DEFINITIONS
 from .lab_modes import LabMenu
 from .tutorial import load_lessons
+from .card_visuals import (
+    CARD_VISUAL_THEME_COLORS,
+    compute_card_visual_layout,
+    has_card_visual,
+    render_card_visual,
+)
 
 WIDTH,HEIGHT=1280,840
 SETTINGS_VIEW=pygame.Rect(20,100,1240,640)
@@ -1462,7 +1468,19 @@ class App:
                 while size>15 and self.assets.font(size).size(definition['name'])[0]>100:
                     size-=1
                 title=self.assets.font(size).render(definition['name'],True,TEXT)
-                self.canvas.blit(title,title.get_rect(center=rect.center))
+                if has_card_visual(card.definition):
+                    title_rect,icon_rect=compute_card_visual_layout(
+                        rect,title.get_size())
+                    render_card_visual(
+                        self.canvas,
+                        card.definition,
+                        icon_rect,
+                        CARD_VISUAL_THEME_COLORS.get(
+                            card.definition,accent),
+                    )
+                else:
+                    title_rect=title.get_rect(center=rect.center)
+                self.canvas.blit(title,title_rect)
                 locked=g.card_locked(self.view_player(),card.uid)
                 if locked:
                     cover=pygame.Surface(rect.size,pygame.SRCALPHA)
