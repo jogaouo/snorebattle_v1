@@ -771,22 +771,32 @@ class App:
         self.canvas.blit(left_mask,(0,0))
 
         stars=pygame.Surface((WIDTH,HEIGHT),pygame.SRCALPHA)
+        star_visibility=(1-dawn_progress)**2
         for i in range(80):
             x=(i*347+97)%WIDTH
             y=(i*233+61)%HEIGHT
-            color=(226,232,240) if i%2==0 else (186,230,253)
+            color=(247,250,255) if i%2==0 else (216,240,255)
             if i<20:
-                alpha=55+int(130*(1+math.sin(ticks/1150+i*1.37))/2)
+                alpha=125+int(130*(1+math.sin(ticks/(480+i%5*90)+i*1.37))/2)
             else:
-                alpha=35+int(35*(1+math.sin(ticks/3200+i*1.91))/2)
-            alpha=round(alpha*(1-.8*dawn_progress))
+                alpha=75+int(135*(1+math.sin(ticks/(950+i%7*140)+i*1.91))/2)
             if i%10==0:
                 radius=2
             elif i%4==0:
-                radius=1.5
+                radius=2
             else:
                 radius=1
-            pygame.draw.circle(stars,(*color,alpha),(x,y),radius)
+            cycle,age=divmod(ticks+i*997,14000+i%7*670)
+            # 每顆星每輪只判定一次，讓亮閃跨影格連續。
+            chance=((cycle+1)*2246822519 ^ (i+1)*3266489917)
+            if age<320 and (chance ^ (chance>>16))%100<8:
+                flash=math.sin(math.pi*age/320)
+                alpha=round(alpha+(255-alpha)*flash)
+                glow=round(245*flash*star_visibility)
+                reach=2+round(4*flash)
+                pygame.draw.line(stars,(*color,glow),(x-reach,y),(x+reach,y))
+                pygame.draw.line(stars,(*color,glow),(x,y-reach),(x,y+reach))
+            pygame.draw.circle(stars,(*color,round(alpha*star_visibility)),(x,y),radius)
         moon_rect=None
         if self.scene!='battle' and self.menu_moon_image:
             moon_x=round(WIDTH*.83+math.sin(ticks/510)*1.5)

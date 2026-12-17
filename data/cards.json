@@ -61,7 +61,7 @@
     "id": "amplitude",
     "name": "深沉呼吸",
     "category": "波形",
-    "description": "基礎振幅乘1.5-永久",
+    "description": "基礎振幅永久乘1.5",
     "copies": 3,
     "effects": [
       {
@@ -74,7 +74,7 @@
     "id": "period",
     "name": "急促呼吸",
     "category": "波形",
-    "description": "落點為正基礎週期乘0.5；為負乘2-永久",
+    "description": "落點為正基礎週期永久乘0.5；為負乘2",
     "copies": 2,
     "effects": [
       {
@@ -196,7 +196,7 @@
     "id": "bonus",
     "name": "好夢加分",
     "category": "功能",
-    "description": "得分額外+5",
+    "description": "每次得分額外+5分",
     "copies": 2,
     "effects": [
       {
