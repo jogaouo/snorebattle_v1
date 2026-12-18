@@ -534,8 +534,29 @@ class CoreTests(unittest.TestCase):
         g.y=50; self.do(g,'slap')
         self.assertEqual([e.kind for e in g.effects],['sin_add'])
 
+    def test_rapid_breathing_retimes_existing_wave_without_moving_expiry(self):
+        from math import sin, tau
+        for factor in (.5,2):
+            with self.subTest(factor=factor):
+                wave=Wave(10,12,fade=0)
+                earlier=Effect('sin_add',1,9,None,dict(amplitude=20,period=5))
+                warp=Effect('wave_period',3,None,None,dict(factor=factor))
+                later=Effect('sin_add',4,12,None,dict(amplitude=7,period=3))
+                wave.publish(1,[earlier])
+                wave.publish(3,[earlier,warp])
+                wave.publish(4,[earlier,warp,later])
+                self.assertAlmostEqual(wave.value(2),10*sin(tau*2/12)+20*sin(tau/5))
+                for x in (3,5,8.9,9,10):
+                    sample=3+(x-3)/factor
+                    expected=10*sin(tau*sample/12)
+                    if x<9:
+                        expected+=20*sin(tau*(sample-1)/5)
+                    if x>4:
+                        expected+=7*sin(tau*(x-4)/3)
+                    self.assertAlmostEqual(wave.value(x),expected)
+
     def test_rapid_breathing_condition_uses_reciprocal_period_and_matches_preview(self):
-        for height,factor in ((0,.7),(20,.7),(-20,1/.7)):
+        for height,factor in ((0,4/5),(20,4/5),(-20,5/4)):
             g=self.game();card=self.give(g,'period');g.x=7.25;g.y=height
             selected=g.card_effects(g.catalog['period'])
             self.assertEqual(len(selected),1);self.assertAlmostEqual(selected[0]['factor'],factor)
@@ -545,10 +566,8 @@ class CoreTests(unittest.TestCase):
             probe=g.x+1
             expected=preview.value(probe)
             self.do(g,'to_cards');self.do(g,'play',card.uid)
-            effect=next(e for e in g.effects if e.kind=='base_period')
+            effect=next(e for e in g.effects if e.kind=='wave_period')
             self.assertAlmostEqual(effect.params['factor'],factor)
             self.assertAlmostEqual(g.wave.value(probe),expected)
-        self.assertAlmostEqual(12*.7,8.4)
-        self.assertAlmostEqual(12/.7,17.142857142857142)
 
 if __name__=='__main__': unittest.main()

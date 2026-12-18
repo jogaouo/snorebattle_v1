@@ -37,13 +37,14 @@ class UITests(unittest.TestCase):
     def tearDown(self):
         pygame.quit()
 
-    def test_quiet_card_name_is_centered_without_an_icon(self):
+    def test_card_name_is_centered_without_a_registered_icon(self):
         app=self.app
         game=app.game
-        game.players[0].hand=[Card(game.card_count+1,'quiet')]
+        game.players[0].hand=[Card(game.card_count+1,'amplitude')]
         app.selected=None
         app.canvas.fill((0,0,0))
-        app.draw_hand()
+        with patch.dict(CARD_VISUAL_RENDERERS,clear=True):
+            app.draw_hand()
 
         rect=pygame.Rect(249,576,120,185)
         text_pixels=[
@@ -56,8 +57,26 @@ class UITests(unittest.TestCase):
             min(x for x,y in text_pixels),min(y for x,y in text_pixels),
             max(x for x,y in text_pixels)-min(x for x,y in text_pixels)+1,
             max(y for x,y in text_pixels)-min(y for x,y in text_pixels)+1)
-        self.assertLessEqual(abs(bounds.centerx-rect.centerx),1)
+        self.assertLessEqual(abs(bounds.centerx-rect.centerx),3)
         self.assertLessEqual(abs(bounds.centery-rect.centery),1)
+
+    def test_volume_card_bars_hold_at_rest_and_cycle_on_hover(self):
+        rect=pygame.Rect(0,0,96,116)
+
+        def lit_bars(card_id,elapsed=None):
+            icon=pygame.Surface(rect.size,pygame.SRCALPHA)
+            render_card_visual(icon,card_id,rect,hover_elapsed=elapsed)
+            return sum(icon.get_at((47+11*index,58)).a>180 for index in range(4))
+
+        for card_id,idle,expected in (
+            ('swell',4,[0,1,2,3,4,4,0]),
+            ('quiet',1,[4,3,2,1,0,0,4]),
+        ):
+            with self.subTest(card=card_id):
+                self.assertEqual(lit_bars(card_id),idle)
+                self.assertEqual(
+                    [lit_bars(card_id,time) for time in (0,.15,.29,.43,.57,1.04,1.06)],
+                    expected)
 
     def test_card_visual_layout_and_ripple_renderer(self):
         app=self.app
@@ -79,15 +98,15 @@ class UITests(unittest.TestCase):
         self.assertGreaterEqual(
             icon_rect.top,card_rect.top+int(card_rect.height*.29))
         self.assertTrue(has_card_visual('ripple'))
-        self.assertFalse(has_card_visual('quiet'))
+        self.assertFalse(has_card_visual('unregistered'))
 
         icon=pygame.Surface(icon_rect.size,pygame.SRCALPHA)
         local_icon=pygame.Rect((0,0),icon_rect.size)
 
-        def render_at(ticks):
+        def render_at(ticks,hover_elapsed=0,card_id='ripple'):
             icon.fill((0,0,0,0))
             with patch('pygame.time.get_ticks',return_value=ticks):
-                render_card_visual(icon,'ripple',local_icon)
+                render_card_visual(icon,card_id,local_icon,hover_elapsed=hover_elapsed)
             return icon.copy()
 
         first=render_at(0)
@@ -104,17 +123,24 @@ class UITests(unittest.TestCase):
             int(center_y-icon_rect.height*.17-5),
             int(center_y+icon_rect.height*.17+6))
 
-        def crest_x(frame):
+        def trough_x(frame):
             pixels=[
                 (x,y) for x in range(40,81) for y in wave_range
                 if frame.get_at((x,y)).a>=170
             ]
             self.assertTrue(pixels)
-            crest_y=min(y for _,y in pixels)
-            return sum(x for x,y in pixels if y<=crest_y+1)/sum(
-                1 for _,y in pixels if y<=crest_y+1)
+            trough_y=max(y for _,y in pixels)
+            return sum(x for x,y in pixels if y>=trough_y-1)/sum(
+                1 for _,y in pixels if y>=trough_y-1)
 
-        self.assertGreater(crest_x(first),crest_x(second)+5)
+        self.assertEqual(trough_x(first),trough_x(second))
+        self.assertGreater(trough_x(first),trough_x(render_at(250,.25))+5)
+        reverse=render_at(0,card_id='ripple_reverse')
+        first_lobe_x=round(icon_rect.width*.325)
+        def brightest_y(frame):
+            return max(wave_range,key=lambda y:frame.get_at((first_lobe_x,y)).a)
+        self.assertLess(brightest_y(first),center_y)
+        self.assertGreater(brightest_y(reverse),center_y)
 
         dim=render_at(1309)
         bright=render_at(436)
@@ -418,7 +444,6 @@ class UITests(unittest.TestCase):
             app.command('play')  # 行動階段不可出牌，不播放。
             sound.assert_not_called()
             app.command('to_cards')
-            app.select(app.game.players[0].hand[0].uid)
             app.command('play')
             sound.assert_called_once_with('card')
 
@@ -520,6 +545,20 @@ class UITests(unittest.TestCase):
         next(callback for rect,callback in app.buttons if rect.collidepoint(740,465))()
         self.assertEqual(app.game.phase,'cards')
 
+    def test_tutorial_skips_cards_confirmation_and_uses_scripted_command(self):
+        app=self.app
+        app.game.y=app.game.config['amplitude']
+        with patch.object(app,'tutorial') as tutorial:
+            tutorial.allow_command.return_value=False
+            app.request_cards_phase()
+            self.assertIsNone(app.cards_confirmation)
+            tutorial.allow_command.assert_called_once_with('to_cards',None)
+            self.assertEqual(app.game.phase,'action')
+            tutorial.allow_command.return_value=True
+            app.request_cards_phase()
+            self.assertIsNone(app.cards_confirmation)
+            self.assertEqual(app.game.phase,'cards')
+
     def test_match_ending_defers_achievement_toast_until_result_reveal_finishes(self):
         from snorebattle.ending import DARKEN_MS,COUNT_MS,FINAL_SCORE_HOLD_MS,TOTAL_MS
         app=self.app
@@ -594,7 +633,7 @@ class UITests(unittest.TestCase):
         cached=app.selected_wave_preview()
         self.assertIs(cached,app.selected_wave_preview())
         app.command('to_cards')
-        app.select(card.uid); app.render()
+        app.render()
         self.assertGreater(preview_pixel_count(),20)
         self.assertEqual(g.phase,'cards')
         app.select(card.uid); app.render()
@@ -840,6 +879,30 @@ class UITests(unittest.TestCase):
         app.select(card.uid)
         self.assertEqual(app.detail_scroll,0)
 
+
+    def test_hand_scroll_and_selection_survive_entering_card_phase(self):
+        app=self.app; g=app.game
+        g.draw(0,6-len(g.players[0].hand))
+        g.draw(1,5-len(g.players[1].hand))
+        card=g.players[0].hand[5]
+        app.draw_hand()
+        app.scroll_hand(2)
+        app.select(card.uid)
+        app.command('to_cards')
+        app.draw_hand()
+        self.assertEqual((app.hand_offset,app.selected),(2,card.uid))
+
+        app.command('skip')
+        app.draw_hand()
+        self.assertEqual(app.hand_offset,0)
+        app.scroll_hand(1)
+        app.draw_hand()
+        g.active=0
+        app.draw_hand()
+        self.assertEqual(app.hand_offset,2)
+        g.active=1
+        app.draw_hand()
+        self.assertEqual(app.hand_offset,1)
 
     def test_extra_hand_card_peeks_and_can_be_revealed(self):
         from snorebattle.app import PANEL

@@ -55,5 +55,6 @@ def period(c, p, x, start):
 
 
 # 非波形效果由核心依領域處理，新增種類也需註冊而非依卡名判斷。
+WAVE_KINDS = WAVE_HANDLERS.keys() | {'wave_period'}
 STAT_KINDS = {'preview', 'hand_limit', 'interval', 'duration', 'score_bonus', 'blackout'}
 IMMEDIATE_KINDS = {'reshuffle','lock_matching','hold_landing'}

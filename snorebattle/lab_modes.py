@@ -32,7 +32,7 @@ def install_game(app,game):
     app.tutorial=None
     app.game=game; app.scene='battle'
     app.camera_x=app.camera_from=app.camera_target=game.x
-    app.selected=None;app.detail_scroll=0;app.hand_offset=0
+    app.selected=None;app.detail_scroll=0;app.reset_hand_scroll()
     app._preview_key=None;app._preview_wave=None
     app.seen_events=len(game.events);app.log_open=False
     app.snore_score_animations.clear()

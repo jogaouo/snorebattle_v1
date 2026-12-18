@@ -8,8 +8,8 @@ from .expert import observe as expert_observe,ExpertPolicy,DEFAULTS as EXP_DEFAU
 from .policy import Policy,DEFAULTS as BASE_DEFAULTS,BOUNDS as BASE_BOUNDS
 from .learning import Model,state_features,action_features
 from snorebattle.core import Game,Player,Card,Command
-from snorebattle.effects import Effect,WAVE_HANDLERS
-from snorebattle.wave import Wave,smoothstep
+from snorebattle.effects import Effect,WAVE_KINDS
+from snorebattle.wave import Wave
 
 OPTIONS=dict(iterations=32,tree_depth=8,rollout_commands=12,c=1.0,random_rollout=.15,prior=.3,max_seconds=.35)
 
@@ -20,7 +20,7 @@ class NoAchievements:
 class ForecastWave(Wave):
     """保留可見樣本及額外兩秒公開公式推算；其後用隨機諧波外推。
 
-    既有波形視為整體基線，後續新效果仍走正式WAVE_HANDLERS。
+    既有波形視為整體基線，後續新效果沿用正式波形計算。
     兩秒內含既有效果到期；更遠的未知部分仍近似，非權威對局的複製。
     """
     def __init__(self,config,samples,rng):
@@ -42,23 +42,13 @@ class ForecastWave(Wave):
             a=self.samples[-2];slope=(y-a[1])/max(1e-9,end-a[0])
         return y*math.cos(self.omega*d)+slope/self.omega*math.sin(self.omega*d)
     def publish(self,x,effects):
-        operations=[e for e in effects if e.kind in WAVE_HANDLERS]
+        operations=[e for e in effects if e.kind in WAVE_KINDS]
         if not operations and self.reset_index is None:self.reset_index=len(self.versions)
         super().publish(x,operations)
-    def _version_value(self,index,x):
-        start,operations=self.versions[index]
-        use_forecast=self.reset_index is None or index<self.reset_index
-        base=self.amplitude*math.sin(math.tau*x/self.period)
-        c=dict(amplitude=self.amplitude,period=self.period,phase=0.0,value=self.baseline(x) if use_forecast else base)
-        for effect in operations:
-            if not effect.active(x):continue
-            before=c.copy();WAVE_HANDLERS[effect.kind](c,effect.params,x,effect.start)
-            weight=smoothstep((effect.end-x)/self.fade) if effect.end is not None and self.fade>0 else 1
-            for key in c:c[key]=before[key]+(c[key]-before[key])*weight
-        value=c['value']
-        if index==0 or self.fade<=0 or x>=start+self.fade:return value
-        previous=self._version_value(index-1,x);weight=smoothstep((x-start)/self.fade)
-        return previous+(value-previous)*weight
+    def _baseline(self,x,index):
+        if self.reset_index is None or index is None or index<self.reset_index:
+            return self.baseline(x)
+        return super()._baseline(x,index)
 
 @dataclass
 class Position:
@@ -121,13 +111,13 @@ def capture(g,o):
     # 只延伸兩秒；未知對手操作仍由抽樣處理。關燈不提供此推算。
     if not o['blind'] and o['future']:
         model=Wave(config.get('wave_amplitude',config['amplitude']),config['period'],config.get('wave_fade',.5))
-        operations=[deepcopy(e) for e in g.effects if e.kind in WAVE_HANDLERS]
+        operations=[deepcopy(e) for e in g.effects if e.kind in WAVE_KINDS]
         end=samples[-1][0];limit=min(g.stat('duration'),end+2)
         for i in range(1,11):
             x=end+(limit-end)*i/10
             if x>end+1e-9:samples.append((x,model._pipeline(operations,x)))
     # 只有當前統計效果帶入；過去波形整體由可見樣本表示。
-    stats=[asdict(e) for e in g.effects if e.kind not in WAVE_HANDLERS]
+    stats=[asdict(e) for e in g.effects if e.kind not in WAVE_KINDS]
     public={k:getattr(g,k) for k in ('active','turn','phase','x','revision','role_used','slaps_left','first_landing')}
     public.update(opponent_hand_count=len(g.players[1-role].hand),blind=o['blind'])
     return Position(config,deepcopy(g.catalog),[asdict(c) for c in g.players[role].hand],

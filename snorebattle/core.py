@@ -7,7 +7,7 @@ import json
 import math
 import random
 import uuid
-from .effects import Effect, WAVE_HANDLERS, STAT_KINDS, IMMEDIATE_KINDS
+from .effects import Effect, WAVE_KINDS, STAT_KINDS, IMMEDIATE_KINDS
 from .wave import Wave
 from .achievements import Achievements
 from .errors import RuleError
@@ -68,13 +68,14 @@ def validate(config, cards):
                 raise ValueError(f'{key}: 未註冊的效果條件')
             if 'clear_on_slap' in effect and not isinstance(effect['clear_on_slap'],bool):
                 raise ValueError(f'{key}: clear_on_slap 必須為布林值')
-            if kind not in WAVE_HANDLERS and kind not in STAT_KINDS and kind not in IMMEDIATE_KINDS:
+            if kind not in WAVE_KINDS and kind not in STAT_KINDS and kind not in IMMEDIATE_KINDS:
                 raise ValueError(f'{key}: 未註冊效果 {kind}')
             if kind in ('lock_matching','hold_landing') and effect.get('target') not in ('self','opponent'):
                 raise ValueError(f'{key}: 效果須指定單一玩家')
             if kind=='sin_add' and effect['period']<=0:
                 raise ValueError(f'{key}: 週期必須為正')
-            if kind in ('base_amplitude','base_period') and effect['factor']<=0:
+            if kind in ('base_amplitude','base_period','wave_period') and (
+                    not math.isfinite(effect['factor']) or effect['factor']<=0):
                 raise ValueError(f'{key}: 基礎倍率必須為正')
             if effect.get('duration',1)<=0:
                 raise ValueError(f'{key}: 持續時間必須為正')
@@ -300,7 +301,7 @@ class Game:
         card=next((c for c in self.players[self.active].hand if c.uid==card_uid),None)
         if card is None or self.card_locked(self.active,card_uid):
             return None
-        specs=[e for e in self.card_effects(self.catalog[card.definition]) if e['kind'] in WAVE_HANDLERS]
+        specs=[e for e in self.card_effects(self.catalog[card.definition]) if e['kind'] in WAVE_KINDS]
         if not specs:
             return None
         preview=deepcopy(self.wave)
@@ -340,7 +341,7 @@ class Game:
         # 一般牌在結算後才進棄牌，避免重洗效果把正在使用的牌抽回。
         for effect in selected_effects: self.apply_effect(effect)
         self.discard.append(card)
-        if any(e['kind'] in WAVE_HANDLERS for e in selected_effects):
+        if any(e['kind'] in WAVE_KINDS for e in selected_effects):
             self.wave.publish(self.x,self.effects)
         self.emit('card_played',card_id=card.definition,card_uid=card.uid,landing_y=self.y,
                   selected_effects=deepcopy(selected_effects))

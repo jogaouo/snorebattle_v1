@@ -110,6 +110,8 @@ class Online:
                 if old is None:
                     a.snore_score_animations.clear()
                     a.game=game; a.scene='battle'; a.seen_events=len(game.events)
+                    a.reset_hand_scroll()
+                    a.selected=None; a.detail_scroll=0
                     a.camera_x=a.camera_from=a.camera_target=game.x
                 else:
                     a.game=game
@@ -119,7 +121,7 @@ class Online:
                 if game.phase=='ended':self.turn_notice=None
                 elif old is None or game.turn!=old.turn:
                     self.turn_notice=banners.turn_notice(game.active,self.role)
-                a.selected=None; a.hand_offset=0; a.detail_scroll=0
+                a.keep_hand_selection(self.role)
                 a._preview_key=None; a._preview_wave=None
             elif kind=='rejected':
                 self.pending=False; self.app.notify(msg['message'])

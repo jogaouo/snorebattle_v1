@@ -32,6 +32,7 @@ def action_features(o,key):
     if card:
         for e in card['definition']['effects']:
             k=e['kind']
+            if k=='wave_period':k='base_period'
             if k in ('duration','interval'):k += '_up' if e.get('amount',0)>0 else '_down'
             if k=='scale':k='scale_up' if e.get('factor',1)>1 else 'scale_down'
             kinds.add(k)

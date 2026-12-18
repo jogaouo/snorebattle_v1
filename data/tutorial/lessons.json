@@ -755,7 +755,7 @@
       "scenario": {
         "hands": {
           "0": [
-            "fast",
+            "slow",
             "long",
             "quiet"
           ],
@@ -797,22 +797,22 @@
         },
         {
           "kind": "select",
-          "card": "fast",
+          "card": "slow",
           "hint": "點選「快一拍」，看看卡牌效果。",
           "quiz": false
         },
         {
           "kind": "observe",
           "presentation": "role_intro",
-          "title": "間隔縮短，落點就更密了！",
-          "hint": "快一拍會讓雙方的落點間隔減少 0.5，最小是 0.5。它不改變波形高度，而是讓之後的落點往前走得少一點。",
+          "title": "每次往前多走一點！",
+          "hint": "快一拍會讓雙方的落點間隔增加 0.5。波形維持原樣，但每次換人，落點都會沿橫軸多前進一點。",
           "footer": ""
         },
         {
           "kind": "command",
           "action": "play",
           "hint": "按「出牌並補滿」，看看每次前進的間隔。",
-          "card": "fast"
+          "card": "slow"
         },
         {
           "kind": "auto",
@@ -829,8 +829,8 @@
         {
           "kind": "observe",
           "focus": "interval",
-          "title": "現在，雙方每次都前進得更少",
-          "hint": "間隔已從 1.5 變成 {interval}。每換一位玩家，現在只前進 {interval}；落點變密，也會讓雙方有更多操作機會。"
+          "title": "現在，雙方每次都走得更遠",
+          "hint": "間隔已從 1.5 變成 {interval}。每換一位玩家，現在會前進 {interval}，所以落點更疏，也更快接近終點。"
         },
         {
           "kind": "observe",
@@ -885,7 +885,7 @@
           "kind": "finish",
           "presentation": "role_intro",
           "title": "調整時間，也是在安排機會！",
-          "hint": "縮短間隔能讓落點更密，延長終點能讓對局繼續。記得對手也受到影響，試著安排對自己有利的節奏吧！",
+          "hint": "快一拍讓雙方每次走得更遠；慢一拍讓每次走得更短，間隔最小為 0.5。漫漫長夜則把終點往後移，讓對局繼續。",
           "footer": "功能牌的效果不會被巴掌清除。"
         }
       ],

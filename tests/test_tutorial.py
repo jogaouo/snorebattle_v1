@@ -82,7 +82,7 @@ class TutorialTests(unittest.TestCase):
                 elif id=='cards_advantage':
                     self.assertEqual(g.stat('hand_limit',0),4);self.assertEqual(g.stat('preview',0),3)
                 elif id=='cards_time':
-                    self.assertEqual(g.stat('interval',0),1);self.assertEqual(g.stat('duration'),15)
+                    self.assertEqual(g.stat('interval',0),2);self.assertEqual(g.stat('duration'),15)
                 elif id=='cards_special':self.assertEqual(g.stat('blackout',1),0)
                 self.assertNotIn(id,tutorial.completed)
                 tutorial.complete()
@@ -328,7 +328,7 @@ class TutorialTests(unittest.TestCase):
                     self.assertEqual(g.stat('hand_limit',0),4)
                     self.assertEqual(g.stat('preview',0),3)
                 else:
-                    self.assertEqual(g.stat('interval',0),1)
+                    self.assertEqual(g.stat('interval',0),2)
                     self.assertEqual(g.stat('duration'),15)
 
     def test_function_banners_describe_current_phase_without_wave_preview_prompt(self):
@@ -550,7 +550,7 @@ class TutorialTests(unittest.TestCase):
 
     def test_time_and_stationary_predictions_explicitly_mark_selected_card_preview(self):
         t=self.app.tutorial
-        for lesson,card in (('cards_time','fast'),('cards_special','stagnation')):
+        for lesson,card in (('cards_time','slow'),('cards_special','stagnation')):
             t.start_lesson(lesson)
             self.drive(lambda step:step['kind']=='select' and step.get('card')==card)
             texts=[]

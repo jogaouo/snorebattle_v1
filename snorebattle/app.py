@@ -14,7 +14,6 @@ from .achievements import Achievements,DEFINITIONS
 from .lab_modes import LabMenu
 from .tutorial import load_lessons
 from .card_visuals import (
-    CARD_VISUAL_THEME_COLORS,
     compute_card_visual_layout,
     has_card_visual,
     render_card_visual,
@@ -118,9 +117,10 @@ class App:
         self._graph_glow_points=[]
         self.selected=None
         self.detail_scroll=0
+        self._card_visual_hover=None
         self._preview_key=None
         self._preview_wave=None
-        self.hand_offset=0
+        self.reset_hand_scroll()
         self.message=''
         self.message_until=0
         self.log_open=False
@@ -228,7 +228,7 @@ class App:
 
     def request_cards_phase(self):
         game=self.game
-        if game.active==0 and game.eligible():
+        if self.tutorial is None and game.active==0 and game.eligible():
             self.cards_confirmation=(game,game.revision)
             self.buttons.clear()
         else:
@@ -267,12 +267,11 @@ class App:
             return
         if self.tutorial and not self.tutorial.allow_command(action,self.selected):return
         actor,card_uid=g.active,self.selected
+        viewer=self.view_player()
         previous_x=g.x
         try:
             g.dispatch(Command(g.active,action,self.selected,g.revision))
-            self.selected=None
-            self.detail_scroll=0
-            self.hand_offset=0
+            self.keep_hand_selection(viewer)
             if g.x != previous_x:
                 self.camera_from=self.camera_x
                 self.camera_target=g.x
@@ -464,7 +463,7 @@ class App:
         self.detail_scroll=0
         self._preview_key=None
         self._preview_wave=None
-        self.hand_offset=0
+        self.reset_hand_scroll()
         self.seen_events=len(self.game.events)
         self.snore_score_animations.clear()
         self.log_open=False
@@ -1418,8 +1417,10 @@ class App:
             self.button('再玩一場',(1010,475,225,46),self.restart_match,accent=True)
         hidden_tutorial=bool(self.tutorial and self.tutorial.hidden_opponent())
         if hidden_tutorial:
+            self._card_visual_hover=None
             self.text('對手正在行動……稍後就輪到你了。',205,570,23,MUTED)
         elif self.lab_mode and self.lab_mode.kind in ('bot','pve') and self.lab_mode.is_bot_turn():
+            self._card_visual_hover=None
             self.text('電腦的手牌不公開',205,540,19,MUTED)
         else:
             self.draw_hand()
@@ -1438,8 +1439,13 @@ class App:
 
     def draw_hand(self):
         g=self.game
-        hand=g.players[self.view_player()].hand
-        self.text(f'{ROLES[self.view_player()]} 手牌 {len(hand)} / 上限 {g.stat("hand_limit",self.view_player())}',205,540,19)
+        viewer=self.view_player()
+        if self._hand_viewer is not None and viewer!=self._hand_viewer:
+            self._hand_offsets[self._hand_viewer]=self.hand_offset
+            self.hand_offset=self._hand_offsets.get(viewer,0)
+        self._hand_viewer=viewer
+        hand=g.players[viewer].hand
+        self.text(f'{ROLES[viewer]} 手牌 {len(hand)} / 上限 {g.stat("hand_limit",viewer)}',205,540,19)
         self.text('滾輪／左右箭頭捲動',615,542,15,MUTED)
         self.hand_offset=min(self.hand_offset,max(0,len(hand)-4))
         self.button('‹',(165,625,30,56),lambda:self.scroll_hand(-1),self.hand_offset>0)
@@ -1448,6 +1454,8 @@ class App:
         selected_lift=10
         viewport=pygame.Rect(205,576-selected_lift,610,185+selected_lift)
         previous_clip=self.canvas.get_clip()
+        mouse=self.mouse()
+        hovered_card=None
         self.canvas.set_clip(viewport.clip(previous_clip))
         try:
             first=max(0,self.hand_offset-1)
@@ -1458,6 +1466,7 @@ class App:
                 definition=g.catalog[card.definition]
                 selected=card.uid==self.selected
                 rect=pygame.Rect(249+i*134,576-(selected_lift if selected else 0),120,185)
+                hit_rect=rect.clip(viewport)
                 self.panel(rect,(43,62,82) if selected else PANEL)
                 accent=CATEGORIES[definition['category']]
                 upcoming=(self.lab_mode is not None and self.lab_mode.kind=='replay'
@@ -1469,14 +1478,22 @@ class App:
                     size-=1
                 title=self.assets.font(size).render(definition['name'],True,TEXT)
                 if has_card_visual(card.definition):
+                    hover_elapsed=None
+                    if hit_rect.collidepoint(mouse):
+                        now=pygame.time.get_ticks()
+                        previous=self._card_visual_hover
+                        started=previous[1] if previous and previous[0]==card.uid else now
+                        hovered_card=(card.uid,started)
+                        hover_elapsed=(now-started)*.001
                     title_rect,icon_rect=compute_card_visual_layout(
                         rect,title.get_size())
                     render_card_visual(
                         self.canvas,
                         card.definition,
                         icon_rect,
-                        CARD_VISUAL_THEME_COLORS.get(
-                            card.definition,accent),
+                        accent,
+                        hover_elapsed=hover_elapsed,
+                        landing_height=g.y,
                     )
                 else:
                     title_rect=title.get_rect(center=rect.center)
@@ -1489,10 +1506,10 @@ class App:
                     red=(130,24,36)
                     pygame.draw.line(self.canvas,red,(rect.left+18,rect.top+24),(rect.right-18,rect.bottom-24),8)
                     pygame.draw.line(self.canvas,red,(rect.right-18,rect.top+24),(rect.left+18,rect.bottom-24),8)
-                hit_rect=rect.clip(viewport)
                 self._hand_card_rects[card.uid]=hit_rect
                 if not locked:self.buttons.append((hit_rect,lambda uid=card.uid,index=index:self.select_hand(uid,index)))
         finally:
+            self._card_visual_hover=hovered_card
             self.canvas.set_clip(previous_clip)
 
     def select_hand(self,uid,index):
@@ -1591,6 +1608,20 @@ class App:
                              border_radius=8)
         self.canvas.blit(glow_layer,(0,0))
 
+    def reset_hand_scroll(self):
+        self.hand_offset=0
+        self._hand_offsets={}
+        self._hand_viewer=None
+
+    def keep_hand_selection(self,previous_viewer):
+        viewer=self.view_player()
+        if (self.selected is not None and viewer==previous_viewer
+                and any(card.uid==self.selected for card in self.game.players[viewer].hand)
+                and not self.game.card_locked(viewer,self.selected)):
+            return
+        self.selected=None
+        self.detail_scroll=0
+
     def scroll_hand(self,delta): self.hand_offset=max(0,self.hand_offset+delta)
     def toggle_log(self): self.log_open=not self.log_open
 
@@ -1615,6 +1646,8 @@ class App:
         self.button('關閉 F3',(990,724,180,42),self.toggle_log)
 
     def render(self):
+        if self.scene!='battle':
+            self._card_visual_hover=None
         if self.online:self.online.tick()
         if self.tutorial and self.scene=='battle':self.tutorial.tick()
         if self.scene=='battle' and self.lab_mode: self.lab_mode.tick()
