@@ -22,7 +22,7 @@
     "amplitude": 2,
     "period": 2,
     "invert": 3,
-    "forecast": 4,
+    "forecast": 8,
     "pocket": 4,
     "slow": 2,
     "fast": 2,

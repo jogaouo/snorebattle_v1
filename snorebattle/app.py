@@ -1129,16 +1129,20 @@ class App:
         frame_height=round(uh*.58)
         frame_x=ux+round(uw*.09)
         frame_y=uy+round(uh*.25)
+        if frame_width<self._dream_sheep_ground.get_width() or frame_height<=0:
+            return
         frame=pygame.Surface((frame_width,frame_height),pygame.SRCALPHA)
-        period=5400
-        ticks=pygame.time.get_ticks()
-        num_sheep=3
-        for index in range(num_sheep):
-            progress=((ticks/period)+(index/3.0))%1.0
-            jump=abs(math.sin(progress*math.tau))
-            sheep_x=(ux+uw*.82)-(uw*.64)*progress
+        spacing=120
+        interval=1800
+        travel=uw*.64
+        distance=(pygame.time.get_ticks()%interval)*spacing/interval
+        while distance<travel:
+            progress=distance/travel
+            phase=distance/(3*spacing)*math.tau
+            jump=abs(math.sin(phase))
+            sheep_x=ux+uw*.82-distance
             sheep_y=(uy+uh*.54)-22*jump
-            angle=math.cos(progress*math.tau)*10
+            angle=math.cos(phase)*10
             if progress<.18:
                 fade=progress/.18
             elif progress>.82:
@@ -1153,6 +1157,7 @@ class App:
             rotated.set_alpha(round(195*fade))
             frame.blit(rotated,rotated.get_rect(
                 center=(round(sheep_x-frame_x),round(sheep_y-frame_y))))
+            distance+=spacing
         self.canvas.blit(frame,(frame_x,frame_y))
 
     def draw_unknown_cloud(self,u_rect):

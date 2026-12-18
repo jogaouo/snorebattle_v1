@@ -835,7 +835,7 @@ class UITests(unittest.TestCase):
         )
         self.assertGreater(changed_pixels,100)
 
-    def test_three_enlarged_sheep_are_phase_offset(self):
+    def test_dream_sheep_keep_their_spacing_as_the_cloud_narrows(self):
         app=self.app
         self.assertEqual(app._dream_sheep_ground.get_size(),(106,80))
         self.assertEqual(app._dream_sheep_jumping.get_size(),(106,80))
@@ -845,6 +845,12 @@ class UITests(unittest.TestCase):
         self.assertEqual(rotate.call_count,3)
         self.assertEqual([round(call.args[1]) for call in rotate.call_args_list],
                          [10,-5,-5])
+        with (
+            patch('pygame.time.get_ticks',return_value=0),
+            patch('pygame.transform.rotate',wraps=pygame.transform.rotate) as rotate,
+        ):
+            app.draw_unknown_cloud(pygame.Rect(1075,168,155,232))
+        self.assertEqual(rotate.call_count,1)
 
 
     def test_hud_and_on_screen_log_do_not_reveal_height(self):

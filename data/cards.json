@@ -74,7 +74,7 @@
     "id": "period",
     "name": "急促呼吸",
     "category": "波形",
-    "description": "改變週期，讓波形更密（非負）或更疏（負值）",
+    "description": "改變週期，落點為正讓波形變密；為負變疏",
     "copies": 2,
     "effects": [
       {
