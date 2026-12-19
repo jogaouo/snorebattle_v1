@@ -83,9 +83,16 @@ class Online:
 
     def command(self,action):
         if not self.my_turn(): return
+        self.send_command(action,self.app.selected)
+
+    def send_command(self,action,card_uid,revision=None):
+        """送出命令；出牌動畫會傳入動畫開始時記下的 revision。回傳是否已送出。"""
         g=self.app.game
-        self.pending=self.client.send(dict(type='command',action=action,card_uid=self.app.selected,revision=g.revision))
+        if not self.client or not self.connected or g is None: return False
+        if revision is None: revision=g.revision
+        self.pending=self.client.send(dict(type='command',action=action,card_uid=card_uid,revision=revision))
         if not self.pending: self.app.notify('連線忙碌，請稍後再試。')
+        return self.pending
 
     def preview(self):
         if self.role is None: return None
@@ -109,7 +116,7 @@ class Online:
                 self.pending=False; self.status='已連線'
                 if old is None:
                     a.snore_score_animations.clear()
-                    a.game=game; a.scene='battle'; a.seen_events=len(game.events)
+                    a.game=game; a.scene='battle'; a.seen_events=len(game.events); a._preview_anim=None
                     a.camera_x=a.camera_from=a.camera_target=game.x
                 else:
                     a.game=game
@@ -122,7 +129,7 @@ class Online:
                 a.selected=None; a.hand_offset=0; a.detail_scroll=0
                 a._preview_key=None; a._preview_wave=None
             elif kind=='rejected':
-                self.pending=False; self.app.notify(msg['message'])
+                self.pending=False; self.app.card_anim_sound=False; self.app.notify(msg['message'])
             elif kind in ('error','disconnected'):
                 self.connected=False; self.pending=False; self.status=msg.get('message','連線已中斷。')
                 self.turn_notice=None

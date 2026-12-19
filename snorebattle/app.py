@@ -13,6 +13,7 @@ from .scoring import slap_points
 from .achievements import Achievements,DEFINITIONS
 from .lab_modes import LabMenu
 from .tutorial import load_lessons
+from . import card_anim
 
 WIDTH,HEIGHT=1280,840
 SETTINGS_VIEW=pygame.Rect(20,100,1240,640)
@@ -122,6 +123,11 @@ class App:
         self.cards_confirmation=None
         self.match_ending=None
         self.snore_score_animations=[]
+        self.card_anim=None
+        self.card_anim_sound=False
+        self.graph_rect=None
+        self.unknown_rect=None
+        self._preview_anim=None
         self.flash_until=0
         self.camera_x=0.0
         self.camera_from=0.0
@@ -250,9 +256,10 @@ class App:
                          lambda:self.close_cards_confirmation(True),primary=True)
 
     def command(self,action):
-        g=self.game
+        if self.card_anim is not None:return
         if self.online:
-            if not self.camera_moving():self.online.command(action)
+            if not self.camera_moving() and not self.start_card_animation(action):
+                self.online.command(action)
             return
         if self.camera_moving():
             return
@@ -260,6 +267,45 @@ class App:
                               (self.lab_mode.is_bot_turn() and not self.lab_mode.applying)):
             return
         if self.tutorial and not self.tutorial.allow_command(action,self.selected):return
+        if self.start_card_animation(action):return
+        self._dispatch_local(action)
+
+    def start_card_animation(self,action):
+        """出牌方本機播放出牌動畫；成功回傳True，動畫播完由finish_card_animation真正出牌。"""
+        g=self.game
+        if action!='play' or g is None or self.card_anim is not None:return False
+        if self.lab_mode and self.lab_mode.is_bot_turn():return False
+        # 教學劇本的自動操作需要立即生效。
+        if self.tutorial and self.tutorial.applying:return False
+        if self.online:
+            if not self.online.my_turn():return False
+            player=self.online.role
+        else:player=g.active
+        if g.phase!='cards' or player is None:return False
+        card=next((c for c in g.players[player].hand if c.uid==self.selected),None)
+        if card is None or g.card_locked(player,card.uid):return False
+        anim=card_anim.create(self,card,player)
+        if anim is None:return False
+        anim.revision=g.revision
+        self.card_anim=anim
+        self.assets.sound('card')
+        self.card_anim_sound=True
+        return True
+
+    def finish_card_animation(self):
+        anim=self.card_anim
+        if anim is None:return
+        self.card_anim=None
+        self.selected=anim.card_uid
+        if self.online:
+            if not self.online.send_command('play',anim.card_uid,anim.revision):self.card_anim_sound=False
+        else:
+            revision=self.game.revision
+            self._dispatch_local('play')
+            if self.game.revision==revision:self.card_anim_sound=False
+
+    def _dispatch_local(self,action):
+        g=self.game
         actor,card_uid=g.active,self.selected
         previous_x=g.x
         try:
@@ -294,7 +340,8 @@ class App:
                 self.assets.sound('slap')
                 self.flash_until=pygame.time.get_ticks()+650
             elif event['type']=='card_played':
-                self.assets.sound('card')
+                if self.card_anim_sound:self.card_anim_sound=False
+                else:self.assets.sound('card')
             elif event['type']=='landed':
                 if not event.get('stationary') and self.camera_moving() and self.blackout_scope() is None:
                     duration=self.camera_duration/1000
@@ -452,6 +499,7 @@ class App:
             self.game=Game(deepcopy(self.config),deepcopy(self.catalog),self.root/'saves')
         except (ValueError,KeyError) as error:
             self.notify('設定有誤：'+str(error)); return
+        self._preview_anim=None
         self.scene='battle'
         self.camera_x=self.camera_from=self.camera_target=self.game.x
         self.selected=None
@@ -821,6 +869,8 @@ class App:
                 self._settings_snapshot=None
         elif scene in settings_scenes and self.scene not in settings_scenes:
             self._settings_snapshot=self.settings_snapshot()
+        if self.scene=='battle' and scene!='battle' and self.card_anim is not None:
+            self.finish_card_animation()
         if self.online and scene not in ('online','battle'):
             self.online.close();self.online=None;self.game=None
         if self.tutorial and scene=='menu':
@@ -1197,11 +1247,29 @@ class App:
             bubble_pad,bubble=bubble_cache
             self.canvas.blit(bubble,(bubble_x-bubble_pad,bubble_y-bubble_pad))
 
+    def shown_preview(self,target):
+        """畫面上顯示的預知範圍：目標值改變時以 smoothstep 在 400ms 內從目前顯示值過渡過去。"""
+        now=pygame.time.get_ticks()
+        game_id=getattr(self.game,'id',None)
+        anim=self._preview_anim
+        if anim is None or anim['game']!=game_id:
+            self._preview_anim=dict(game=game_id,start=target,end=target,started=now)
+            return target
+        k=max(0.0,min(1.0,(now-anim['started'])/400))
+        current=anim['start']+(anim['end']-anim['start'])*k*k*(3-2*k)
+        if target!=anim['end']:
+            anim.update(start=current,end=target,started=now)
+            return current
+        return current
+
     def draw_graph(self):
         g=self.game
         viewer=self.view_player()
         wave_blackout=self.blackout_scope() is not None
         rect=pygame.Rect(32,120,1216,304)
+        self.graph_rect=rect
+        self.unknown_rect=None
+        shown_preview=self.shown_preview(g.stat('preview',viewer))
         inner=pygame.Rect(rect.left+18,rect.top+48,rect.width-36,rect.height-72)
         moon_x,moon_y=self._battle_moon_position(inner)
         self.canvas.blit(self.battle_moon_image,
@@ -1214,7 +1282,7 @@ class App:
             self.tutorial.lesson and self.tutorial.lesson.get('show_unknown_cloud'))
         visible_end=g.stat('duration')
         if show_cloud:
-            visible_end=min(visible_end,self.camera_x+g.stat('preview',viewer))
+            visible_end=min(visible_end,self.camera_x+shown_preview)
         preview=self.selected_wave_preview()
         preview_samples=[]
         samples=[]
@@ -1231,7 +1299,7 @@ class App:
         cy=inner.centery
         self.score_graph_geometry=(inner,left_x,pps,scale,cy)
         band=g.config['amplitude']*scale
-        hidden_start=max(inner.left,min(inner.right,anchor+g.stat('preview',viewer)*pps))
+        hidden_start=max(inner.left,min(inner.right,anchor+shown_preview*pps))
         self._graph_glow_points=[]
         for point in g.points:
             px=inner.left+(point['x']-left_x)*pps
@@ -1317,6 +1385,7 @@ class App:
         if show_cloud and hidden_start<inner.right:
             unknown_rect=pygame.Rect(hidden_start,inner.top,
                                      inner.right-hidden_start,inner.height)
+            self.unknown_rect=unknown_rect
             self.draw_unknown_cloud(unknown_rect)
 
     def boundaries(self):
@@ -1439,6 +1508,9 @@ class App:
             for index in range(first,last):
                 card=hand[index]
                 i=index-self.hand_offset
+                anim=self.card_anim
+                if anim is not None and anim.hide_card and card.uid==anim.card_uid:
+                    continue  # 出牌動畫期間藏起被打出的牌，其他牌位置不變
                 definition=g.catalog[card.definition]
                 selected=card.uid==self.selected
                 rect=pygame.Rect(249+i*134,576-(selected_lift if selected else 0),120,185)
@@ -1600,6 +1672,9 @@ class App:
         {'menu':self.menu,'setup':self.settings,'settings':self.settings,
          'achievements':self.achievements,'battle':self.battle,'lab':self.lab_menu.draw,'tutorial':self.tutorial_intro,'singleplayer':self.singleplayer,'online':lambda:self.online.draw()}[self.scene]()
         if self.scene=='battle': self.draw_blackout_overlay()
+        if self.scene=='battle' and self.card_anim is not None:
+            self.card_anim.draw(self.canvas,self.card_anim.progress())
+            if self.card_anim.finished():self.finish_card_animation()
         if self.scene=='battle' and self.tutorial:self.tutorial.draw_overlay()
         if self.scene=='battle' and self.online:self.online.draw_turn_notice()
         if self.scene=='battle' and self.lab_mode and self.lab_mode.kind=='pve':self.lab_mode.draw_turn_notice()
@@ -1637,6 +1712,10 @@ class App:
                 if event.key==pygame.K_ESCAPE:self.close_cards_confirmation()
                 return
             if event.type==pygame.MOUSEWHEEL:return
+        if self.scene=='battle' and self.card_anim is not None:
+            # 出牌動畫期間擋住點擊、捲動與手牌操作；Esc 仍可離開（經由 set_scene 先送出這張牌）。
+            if event.type in (pygame.MOUSEWHEEL,pygame.MOUSEBUTTONDOWN):return
+            if event.type==pygame.KEYDOWN and event.key in (pygame.K_LEFT,pygame.K_RIGHT,pygame.K_F3):return
         if event.type==pygame.QUIT:
             if self.lab_mode and self.lab_mode.kind in ('bot','pve'): self.lab_mode.save()
             self.running=False

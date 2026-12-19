@@ -183,6 +183,8 @@ class PvETests(unittest.TestCase):
                     else:
                         o=observe(self.app.game);action,uid=human.choose(o)
                         self.app.selected=uid;self.app.command(action)
+                        # 不經render時出牌動畫不會自行結束，直接播完。
+                        if self.app.card_anim:self.app.finish_card_animation()
                     self.assertFalse(mode.message,mode.message)
                 self.assertEqual(self.app.game.phase,'ended')
                 self.assertTrue(mode.saved)
@@ -228,6 +230,8 @@ class PvETests(unittest.TestCase):
                 else:
                     o=observe(self.app.game);action,uid=human.choose(o)
                     self.app.selected=uid;self.app.command(action)
+                    # 不經render時出牌動畫不會自行結束，直接播完。
+                    if self.app.card_anim:self.app.finish_card_animation()
                 self.assertFalse(mode.message,mode.message)
             self.assertEqual(self.app.game.phase,'ended')
             replay=Replay(self.root/'saves/replays'/f'{self.app.game.id}.json')

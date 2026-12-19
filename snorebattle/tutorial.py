@@ -88,7 +88,7 @@ class Tutorial:
         self.return_page='cards' if lesson['group']=='cards' else 'home'
         self.step_index=0;self.block_until=0;self.animation=None;self.error='';self.phase_banner=None;self.pending_step_until=0
         self.turn_notice=None;self.notice_turn=None
-        a=self.app;a.game=game;a.scene='battle';a.lab_mode=None
+        a=self.app;a.game=game;a.scene='battle';a.lab_mode=None;a._preview_anim=None
         a.selected=None;a.detail_scroll=0;a.hand_offset=0
         a._preview_key=None;a._preview_wave=None;a.log_open=False
         a.seen_events=len(game.events);a.message='';a.message_until=0

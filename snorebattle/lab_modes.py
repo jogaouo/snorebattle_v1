@@ -30,7 +30,7 @@ def bot_modules(app):
 
 def install_game(app,game):
     app.tutorial=None
-    app.game=game; app.scene='battle'
+    app.game=game; app.scene='battle'; app._preview_anim=None
     app.camera_x=app.camera_from=app.camera_target=game.x
     app.selected=None;app.detail_scroll=0;app.hand_offset=0
     app._preview_key=None;app._preview_wave=None
