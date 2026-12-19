@@ -304,7 +304,9 @@ class MusicEngine:
                     try: self.prepare([pending.pop(0)])
                     except Exception: pass   # 某一級準備失敗：只是不會變速到那一級，音樂照常播放
                     if not pending and len(self.tracks)==len(LEVELS): self._remove_stale_cache()
-                if not self.channel.get_busy():
+                # 段落交接時音訊執行緒可能還在等 GIL：此刻 get_busy() 為 False 但排隊的段落還在，
+                # 這時重新 play() 會把排好的那段丟掉而跳拍，所以要確定佇列也是空的才重播。
+                if not self.channel.get_busy() and self.channel.get_queue() is None:
                     self.channel.play(self._sound())
                     self.channel.queue(self._sound())
                 elif self.channel.get_queue() is None:
