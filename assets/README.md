@@ -20,4 +20,8 @@
 
 選牌聲只在手動點選手牌、切換到另一張手牌時播放；再次點同張取消、單純重畫、程式自動預選不播放。`card_select.wav` 為原創65毫秒輕短聲，跟隨音效音量與靜音設定。
 
-得分音效 `audio/score.wav`（1.56秒、44.1kHz、16-bit mono PCM，由使用者提供的MP3轉檔）：按「取得分數」、打巴掌得分時播放（打呼者每回合自動得分不播放），得分為0時不播放；打巴掌時與 `slap.wav` 同時播放。跟隨音效音量與靜音設定，可替換同名WAV。
+得分音效 `audio/score.wav`（1.56秒、44.1kHz、16-bit mono PCM，由使用者提供的MP3轉檔）：打巴掌得分時播放，得分為0時不播放；打巴掌時與 `slap.wav` 同時播放。跟隨音效音量與靜音設定，可替換同名WAV。
+
+打巴掌動畫的音效皆為原創程序合成：蓄力聲由 `slap_sound.py` 依能量條即時合成（音高隨數值上升，每過一個門檻叮一聲）；`audio/slap_swing.wav` 是破風聲，`audio/slap.wav` 是帶金屬尾音的斬擊聲，`audio/slap_boom.wav` 是落點 40 以上疊加的低音，蓄力越高越大聲。三個 WAV 可替換同名檔案，全部跟隨音效音量與靜音設定。
+
+打呼得分音效 `audio/snore.wav`（0.82秒、44.1kHz、16-bit mono PCM）：打呼者按「取得分數」時播放，每回合自動得分不播放。剪輯自 scarfield 的「Snorking#05.aif」（https://freesound.org/people/scarfield/sounds/52001/），CC0 授權。可替換同名WAV。

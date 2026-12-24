@@ -202,9 +202,14 @@ class TutorialTests(unittest.TestCase):
         self.assertFalse(t.ready())
         with patch.object(t,'draw_info_card') as story:
             self.app.render();story.assert_not_called()
-            self.now=now+3499;self.app.render();story.assert_not_called()
+            # 先播完打巴掌動畫，鏡頭到位後才接說明。
+            now+=self.app.slap_anim.TOTAL
+            self.now=now-1;self.app.render();story.assert_not_called()
+            self.assertIsNotNone(self.app.slap_anim)
+            self.now=now;self.app.render();self.assertIsNone(self.app.slap_anim)
+            self.now=now+1199;self.app.render();story.assert_not_called()
         self.assertEqual(t.step_index,before)
-        self.now=now+3500;self.app.render()
+        self.now=now+1200;self.app.render()
         self.assertEqual(t.current['title'],'打完巴掌之後')
         self.assertEqual(t.current['presentation'],'story')
         self.drive()

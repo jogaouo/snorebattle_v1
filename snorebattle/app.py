@@ -16,6 +16,8 @@ from .achievements import Achievements,DEFINITIONS
 from .lab_modes import LabMenu
 from .pve import standard_match_settings
 from .tutorial import load_lessons
+from . import card_anim
+from .slap_anim import SlapAnimation
 from .card_visuals import (
     compute_card_visual_layout,
     has_card_visual,
@@ -143,7 +145,9 @@ class App:
         self.seen_events=0
         self.cards_confirmation=None
         self.match_ending=None
+        self._battle_frame_id=None  # 畫布上目前是哪一局的對戰畫面
         self.snore_score_animations=[]
+        self.reset_card_animation()
         self._avatar_card_hold=None
         self._avatar_expression_state=None
         self._avatar_sway_start=None
@@ -362,9 +366,13 @@ class App:
                          lambda:self.close_cards_confirmation(True),primary=True)
 
     def command(self,action):
+        if self.card_anim is not None or self.slap_anim is not None:return
         g=self.game
         if self.online:
-            if not self.camera_moving() and self.online.command(action) and action in CARD_ACTION_RECTS:
+            if self.camera_moving() or self.start_card_animation(action):return
+            after_play=self.after_play_card(action)
+            if self.online.command(action) and action in CARD_ACTION_RECTS:
+                self._after_play=after_play  # 等主機回傳新狀態後才播
                 self._avatar_card_hold=(g.id,self.view_player(),g.turn) if action=='play' else None
             return
         if self.camera_moving():
@@ -373,6 +381,77 @@ class App:
                               (self.lab_mode.is_bot_turn() and not self.lab_mode.applying)):
             return
         if self.tutorial and not self.tutorial.allow_command(action,self.selected):return
+        if self.start_card_animation(action):return
+        after_play=self.after_play_card(action)
+        if self._dispatch_local(action):self.start_after_play_animation(after_play)
+
+    def reset_card_animation(self):
+        """換局或離開對局時丟掉動畫與上一局的雲位置。"""
+        self.card_anim=None
+        self.drop_slap_animation()
+        self.card_anim_sound=False
+        self._after_play=None  # 連線：已送出、等主機確認後才播動畫的牌
+        self.unknown_rect=None
+
+    def animated_card(self,action):
+        """出牌方這次要打出的牌若有動畫，回傳（牌,出牌方）；電腦與教學劇本的自動出牌不播。"""
+        g=self.game
+        if action!='play' or g is None or g.phase!='cards':return None
+        if self.lab_mode and self.lab_mode.is_bot_turn():return None
+        if self.tutorial and self.tutorial.applying:return None
+        if self.online and not self.online.my_turn():return None
+        player=self.online.role if self.online else g.active
+        card=next((c for c in g.players[player].hand if c.uid==self.selected),None)
+        if card is None or g.card_locked(player,card.uid) or card.definition not in card_anim.ANIMATIONS:
+            return None
+        return card,player
+
+    def start_card_animation(self,action):
+        """先播動畫再出牌；成功回傳True，播完由finish_card_animation真正出牌。"""
+        found=self.animated_card(action)
+        if found is None:return False
+        card,player=found
+        kind=card_anim.ANIMATIONS[card.definition]
+        if kind.after_play:return False
+        # 看不到夢境雲（關燈、教學沒有雲、雲已在畫面外）時沒有東西可播，直接出牌。
+        if kind.preview_bonus and (self.unknown_rect is None or self.blackout_scope() is not None):return False
+        anim=card_anim.create(self,card,player)
+        anim.revision=self.game.revision
+        self.card_anim=anim
+        self.assets.sound('card')
+        self.card_anim_sound=True
+        return True
+
+    def after_play_card(self,action):
+        """先出牌再播動畫的牌：記住牌、出牌方與出牌前的手牌。"""
+        found=self.animated_card(action)
+        if found is None or not card_anim.ANIMATIONS[found[0].definition].after_play:return None
+        card,player=found
+        return card,player,frozenset(c.uid for c in self.game.players[player].hand)
+
+    def start_after_play_animation(self,after_play):
+        """新狀態出來後才播；沒有補到新牌或對局已結束就不播。"""
+        if after_play is None or self.scene!='battle' or self.game.phase=='ended':return
+        card,player,previous=after_play
+        if all(c.uid in previous for c in self.game.players[player].hand):return
+        self.card_anim=card_anim.create(self,card,player)
+
+    def finish_card_animation(self):
+        anim=self.card_anim
+        if anim is None:return
+        self.card_anim=None
+        if anim.after_play:return  # 牌早已打出
+        self.selected=anim.card_uid
+        g=self.game
+        if self.online:
+            if self.online.send_command('play',anim.card_uid,anim.revision):
+                self._avatar_card_hold=(g.id,anim.player,g.turn)
+            else:self.card_anim_sound=False
+        elif not self._dispatch_local('play'):self.card_anim_sound=False
+
+    def _dispatch_local(self,action):
+        """在本機執行操作；規則拒絕時顯示原因並回傳False。"""
+        g=self.game
         actor,card_uid=g.active,self.selected
         viewer=self.view_player()
         previous_x=g.x
@@ -389,7 +468,10 @@ class App:
             self.events()
             if self.lab_mode: self.lab_mode.after_command(actor,action,card_uid)
             if self.tutorial:self.tutorial.after_command(actor,action,card_uid)
-        except RuleError as error: self.notify(str(error))
+        except RuleError as error:
+            self.notify(str(error))
+            return False
+        return True
 
     def camera_moving(self):
         return (abs(self.camera_target-self.camera_from)>1e-9
@@ -403,20 +485,51 @@ class App:
         weight=t*t*(3-2*t)
         self.camera_x=self.camera_from+(self.camera_target-self.camera_from)*weight
 
+    def start_slap_animation(self,event):
+        """雙方畫面都播打巴掌動畫；分數已經結算，這裡只負責演出。"""
+        hidden=self.tutorial and self.tutorial.uses_story_template and self.tutorial.role!=1
+        if self.scene!='battle' or self._battle_frame_id!=self.game.id or hidden:return False
+        speed=self.lab_mode.speed if self.lab_mode and self.lab_mode.kind=='replay' else 1
+        self.log_open=False
+        # app.canvas 此時仍是出手前的最後一幀。
+        self.slap_anim=SlapAnimation(self,event['y'],event['points'],self.canvas,
+                                     started=pygame.time.get_ticks(),speed=speed)
+        return True
+
+    def drop_slap_animation(self):
+        if getattr(self,'slap_anim',None) is not None:self.slap_anim.silence()
+        self.slap_anim=None
+
+    def finish_slap_animation(self):
+        """動畫播完才讓鏡頭前進，並補上期間暫停的事件、橫幅與電腦思考時間。"""
+        self.slap_anim=None
+        now=pygame.time.get_ticks()
+        if self.camera_from!=self.camera_target:self.camera_started=now
+        for mode in (self.lab_mode,self.online):
+            if mode and getattr(mode,'turn_notice',None):mode.turn_notice['start']=now
+        if self.lab_mode:self.lab_mode.next_action=max(self.lab_mode.next_action,now+1000)
+        if self.tutorial:self.tutorial.after_slap_animation(now)
+        self.events()
+
     def events(self):
-        for event in self.game.events[self.seen_events:]:
+        if self.slap_anim is not None:return  # 後面的事件等動畫播完再處理
+        for index,event in enumerate(self.game.events[self.seen_events:],self.seen_events+1):
+            if event['type']=='slapped' and self.start_slap_animation(event):
+                self.seen_events=index
+                return
             if event['type']=='slapped':
                 self.assets.sound('slap')
                 self.flash_until=pygame.time.get_ticks()+650
             elif event['type']=='card_played':
-                self.assets.sound('card')
+                if self.card_anim_sound:self.card_anim_sound=False  # 動畫開始時已播過
+                else:self.assets.sound('card')
             elif event['type']=='landed':
                 if not event.get('stationary') and self.camera_moving() and self.blackout_scope() is None:
                     duration=self.camera_duration/1000
                     heights=glide.camera_path(self.game.wave.value,self.camera_from,self.camera_target,duration)
                     self.assets.play_glide(heights,duration)
             if event['type'] in SCORE_EVENTS and event.get('points',0)>0:
-                self.assets.sound('score')
+                self.assets.sound('snore' if event['type']=='snore_scored' else 'score')
             if event['type'] in ('snore_scored','snore_turn_scored') and event['points']>0:
                 self.animate_snore_score(event)
         self.seen_events=len(self.game.events)
@@ -432,15 +545,25 @@ class App:
                 self.notify('成就解鎖：'+'、'.join(self.game.achievements.new))
             self.game.achievements.new.clear()
 
-    def draw_match_ending(self):
-        if (self.scene!='battle' or self.game is None or self.game.phase!='ended'
+    def sync_match_ending(self):
+        """對局結束時建立演出；離開或換局時清除，不留下上一局的狀態。"""
+        if (self.scene!='battle' or self.game is None or self.game.phase!='ended' or self.slap_anim is not None
                 or not self.has_match_ending()):
             self.match_ending=None
-            return False
-        now=pygame.time.get_ticks()
+            return None
         if self.match_ending is None or self.match_ending.game is not self.game:
-            self.match_ending=MatchEnding(self.game,now)
-        animated=self.match_ending.draw(self,now,ROLES,(CYAN,CORAL))
+            self.log_open=False
+            self.cards_confirmation=None
+            if self._battle_frame_id!=self.game.id:
+                self.draw_shared_night_background()
+                self.battle()
+            self.match_ending=MatchEnding(self.game,pygame.time.get_ticks(),self)
+        return self.match_ending
+
+    def draw_match_ending(self):
+        ending=self.sync_match_ending()
+        if ending is None:return False
+        animated=ending.draw(self,pygame.time.get_ticks())
         if not animated:self.show_achievements()
         return animated
 
@@ -466,7 +589,11 @@ class App:
     def displayed_snore_score(self):
         now=pygame.time.get_ticks()
         self.snore_score_animations[:]=[item for item in self.snore_score_animations if item['end']>now]
-        return self.game.players[0].score-sum(item['points'] for item in self.snore_score_animations)
+        # 打巴掌動畫期間還沒處理的得分事件，等動畫播完再加上去。
+        waiting=0 if self.slap_anim is None else sum(
+            event['points'] for event in self.game.events[self.seen_events:]
+            if event['type'] in ('snore_scored','snore_turn_scored'))
+        return self.game.players[0].score-waiting-sum(item['points'] for item in self.snore_score_animations)
 
     def draw_snore_score_animation(self):
         if not self.snore_score_animations:return
@@ -654,6 +781,7 @@ class App:
             self.game=Game(deepcopy(self.config),deepcopy(self.catalog),self.root/'saves')
         except (ValueError,KeyError) as error:
             self.notify('設定有誤：'+str(error)); return
+        self.reset_card_animation()
         self.scene='battle'
         self.camera_x=self.camera_from=self.camera_target=self.game.x
         self.selected=None
@@ -1008,6 +1136,9 @@ class App:
 
     def set_scene(self,scene):
         if self.page_guide and self.page_guide.page!=scene:self.page_guide=None
+        if self.scene=='battle' and scene!='battle' and self.card_anim is not None:
+            self.finish_card_animation()
+        if scene!='battle':self.drop_slap_animation()
         settings_scenes=('settings','setup')
         if self.scene in settings_scenes and scene not in settings_scenes:
             self.reset_confirmation=False
@@ -1217,6 +1348,8 @@ class App:
         if self.online:return self.online.role
         if self.lab_mode and self.lab_mode.kind in ('bot','pve'):
             return self.lab_mode.human_role
+        # 補牌後的動畫播完前，同機對戰與教學仍停在出牌方的手牌。
+        if self.card_anim is not None and self.card_anim.after_play:return self.card_anim.player
         return self.game.active
 
     def _battle_progress(self):
@@ -1341,7 +1474,7 @@ class App:
             distance+=spacing
         self.canvas.blit(frame,(frame_x,frame_y))
 
-    def draw_unknown_cloud(self,u_rect):
+    def draw_unknown_cloud(self,u_rect,sheep=True):
         u_rect=u_rect.move(0,-20)
         key=u_rect.size
         if self._angular_cloud_cache is None or self._angular_cloud_cache[0]!=key:
@@ -1357,7 +1490,7 @@ class App:
         self.canvas.blit(lower,(round(x+w*.43+7*math.sin(seconds*.67+1.4)),round(y+h*.64)))
         self.canvas.blit(main,(x+drift,y-14))
         self.canvas.blit(upper,(round(x+w*.18+drift+3*math.sin(seconds*1.05-.8)),round(y+h*.08)))
-        self._draw_dream_sheep(u_rect.move(drift,4))
+        if sheep:self._draw_dream_sheep(u_rect.move(drift,4))
 
     def _make_angular_cloud(self,w,h,color,depth,small=False):
         w,h=max(1,w),max(1,h)
@@ -1387,6 +1520,11 @@ class App:
     def draw_graph(self):
         g=self.game
         viewer=self.view_player()
+        anim=self.card_anim
+        visible_range=g.stat('preview',viewer)
+        if anim is not None and not anim.after_play:
+            visible_range+=anim.preview_bonus  # 動畫期間先露出出牌後的範圍，播完時雲不會再移動
+        self.unknown_rect=None
         wave_blackout=self.blackout_scope() is not None
         rect=pygame.Rect(32,120,1216,304)
         inner=pygame.Rect(rect.left+18,rect.top+48,rect.width-36,rect.height-72)
@@ -1402,7 +1540,7 @@ class App:
             self.tutorial.lesson and self.tutorial.lesson.get('show_unknown_cloud'))
         visible_end=g.stat('duration')
         if show_cloud:
-            visible_end=min(visible_end,self.camera_x+g.stat('preview',viewer))
+            visible_end=min(visible_end,self.camera_x+visible_range)
         preview=self.selected_wave_preview()
         preview_samples=[]
         samples=[]
@@ -1419,7 +1557,7 @@ class App:
         cy=inner.centery
         self.score_graph_geometry=(inner,left_x,pps,scale,cy)
         band=g.config['amplitude']*scale
-        hidden_start=max(inner.left,min(inner.right,anchor+g.stat('preview',viewer)*pps))
+        hidden_start=max(inner.left,min(inner.right,anchor+visible_range*pps))
         self._graph_glow_points=[]
         for point in g.points:
             px=inner.left+(point['x']-left_x)*pps
@@ -1493,9 +1631,12 @@ class App:
                 pygame.draw.line(
                     self.canvas,CORAL,(end_px,inner.top),(end_px,inner.bottom),2)
                 self.text('終點',min(end_px+5,inner.right-50),inner.top+4,16,CORAL)
+        if show_cloud and anim is not None:
+            anim.draw_under_cloud(self.canvas,anim.progress())
         if show_cloud and hidden_start<inner.right:
             unknown_rect=pygame.Rect(hidden_start,inner.top,
                                      inner.right-hidden_start,inner.height)
+            self.unknown_rect=unknown_rect
             self.draw_unknown_cloud(unknown_rect)
 
     def boundaries(self):
@@ -1613,7 +1754,9 @@ class App:
             self.text('對局結束：'+result,48,480,27,GOLD)
             self.button('再玩一場',(1010,475,225,46),self.restart_match,accent=True)
         hidden_tutorial=bool(self.tutorial and self.tutorial.hidden_opponent())
-        if hidden_tutorial:
+        if self.card_anim is not None and self.card_anim.after_play:
+            self.draw_hand()  # 已換對手行動，但補牌動畫要畫在出牌方看得到的手牌上
+        elif hidden_tutorial:
             self._card_visual_hover=None
         elif self.lab_mode and self.lab_mode.kind in ('bot','pve') and self.lab_mode.is_bot_turn():
             self._card_visual_hover=None
@@ -1775,6 +1918,9 @@ class App:
             for index in range(first,last):
                 card=hand[index]
                 i=index-self.hand_offset
+                anim=self.card_anim
+                if anim is not None and anim.hide_card and card.uid==anim.card_uid:
+                    continue  # 出牌動畫期間藏起被打出的牌，其他牌位置不變
                 definition=g.catalog[card.definition]
                 selected=card.uid==self.selected
                 rect=pygame.Rect(viewport.left+44+i*134,576-(selected_lift if selected else 0),120,185)
@@ -1969,17 +2115,7 @@ class App:
         self.text('此處僅顯示公開事件與自己的抽牌結果。' if self.online else '詳細參數與抽牌結果均保存在 saves/logs，可用於追查規則。',100,710,17,MUTED)
         self.button('關閉 F3',(990,724,180,42),self.toggle_log)
 
-    def render(self):
-        if self.scene!='battle':
-            self._card_visual_hover=None
-        if self.online:self.online.tick()
-        if self.tutorial and self.scene=='battle':self.tutorial.tick()
-        if self.scene=='battle' and self.lab_mode: self.lab_mode.tick()
-        wave_y=self.game.y if self.scene=='battle' and self.game and self.blackout_scope() is None else None
-        self.assets.music.set_wave(wave_y)
-        self.buttons=[]
-        self.button_texts=[]
-        self.update_camera()
+    def draw_scene(self):
         self.canvas.fill(BG)
         self.draw_shared_night_background()
         {'menu':self.menu,'setup':self.settings,'settings':self.settings,
@@ -1988,21 +2124,51 @@ class App:
         if self.page_guide and self.page_guide.page==self.scene:self.page_guide.draw(self)
         if self.reset_confirmation:self.draw_reset_confirmation()
         if self.scene=='battle': self.draw_blackout_overlay()
-        if self.scene=='battle' and self.tutorial:self.tutorial.draw_overlay()
-        if self.scene=='battle' and self.online:self.online.draw_turn_notice()
-        if self.scene=='battle' and self.lab_mode and self.lab_mode.kind=='pve':self.lab_mode.draw_turn_notice()
+        if self.scene=='battle' and self.card_anim is not None:
+            self.card_anim.draw(self.canvas,self.card_anim.progress())
+            if self.card_anim.finished():self.finish_card_animation()
+        overlays=self.scene=='battle' and self.slap_anim is None  # 打巴掌動畫淡出時還不顯示橫幅
+        if overlays and self.tutorial:self.tutorial.draw_overlay()
+        if overlays and self.online:self.online.draw_turn_notice()
+        if overlays and self.lab_mode and self.lab_mode.kind=='pve':self.lab_mode.draw_turn_notice()
         if self.scene=='battle':self.draw_snore_score_animation()
         if self.scene=='battle' and self.log_open: self.log_panel()
         self.draw_cards_confirmation()
+        self._battle_frame_id=self.game.id if self.scene=='battle' and self.game else None
+
+    def render(self):
+        if self.scene!='battle':
+            self._card_visual_hover=None
+        if self.online:self.online.tick()
+        if self.slap_anim is not None and self.slap_anim.finished(pygame.time.get_ticks()):self.finish_slap_animation()
+        animating=self.card_anim is not None or self.slap_anim is not None
+        # 動畫播完前，教學劇本與電腦先不行動。
+        if self.tutorial and self.scene=='battle' and not animating:self.tutorial.tick()
+        if self.scene=='battle' and self.lab_mode and not animating: self.lab_mode.tick()
+        wave_y=self.game.y if self.scene=='battle' and self.game and self.blackout_scope() is None else None
+        self.assets.music.set_wave(wave_y)
+        self.buttons=[]
+        self.button_texts=[]
+        if self.slap_anim is None:self.update_camera()
+        # 結算演出會蓋滿畫布，不必再畫底下的對局。
+        if self.slap_anim is not None:
+            now=pygame.time.get_ticks()
+            if self.slap_anim.revealing(now):self.draw_scene()
+            self.buttons=[]
+            self.slap_anim.play(self.canvas,now)
+        elif self.sync_match_ending() is None:
+            self.draw_scene()
+        else:self.card_anim=None
         ending_active=self.draw_match_ending()
         if not ending_active and self.message and pygame.time.get_ticks()<self.message_until:
-            self.draw_frame((300,7,680,46))
+            top=785 if self.match_ending is not None else 7  # 結算時放在比分下方，不擋標題
+            self.draw_frame((300,top,680,46))
             font=self.assets.font(18,bold=True)
             notice=self.message
             if font.size(notice)[0]>644:
                 while font.size(notice+'…')[0]>644:notice=notice[:-1]
                 notice+='…'
-            self.text(notice,318,18,18,GOLD)
+            self.text(notice,318,top+11,18,GOLD)
         sw,sh=self.screen.get_size()
         ratio=min(sw/WIDTH,sh/HEIGHT)
         size=(max(1,int(WIDTH*ratio)),max(1,int(HEIGHT*ratio)))
@@ -2032,11 +2198,19 @@ class App:
                 self.finish_page_guide();return
             if event.type in (pygame.KEYDOWN,pygame.MOUSEWHEEL,pygame.TEXTINPUT):return
         if self.online and self.online.handle(event):return
+        ending=self.sync_match_ending()
+        if ending is not None and event.type!=pygame.QUIT:
+            if ending.playing(pygame.time.get_ticks()):return  # 每次都完整播完，途中不接受操作
+            if event.type==pygame.MOUSEWHEEL or (event.type==pygame.KEYDOWN and event.key!=pygame.K_ESCAPE):return
         if self.cards_confirmation is not None:
             if event.type==pygame.KEYDOWN:
                 if event.key==pygame.K_ESCAPE:self.close_cards_confirmation()
                 return
             if event.type==pygame.MOUSEWHEEL:return
+        if self.scene=='battle' and (self.card_anim is not None or self.slap_anim is not None):
+            # 出牌動畫期間擋住點擊、捲動與手牌操作；Esc 仍可離開（set_scene 會先打出這張牌）。
+            if event.type in (pygame.MOUSEWHEEL,pygame.MOUSEBUTTONDOWN):return
+            if event.type==pygame.KEYDOWN and event.key in (pygame.K_LEFT,pygame.K_RIGHT,pygame.K_F3,pygame.K_SPACE):return
         if event.type==pygame.QUIT:
             if self.lab_mode and self.lab_mode.kind in ('bot','pve'): self.lab_mode.save()
             self.running=False

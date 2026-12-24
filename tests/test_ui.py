@@ -1,6 +1,7 @@
 """可選 Pygame 無視窗測試：沒有圖像依賴時跳過。"""
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -480,7 +481,7 @@ class UITests(unittest.TestCase):
         with patch.object(app.assets,'sound') as sound:
             g.events.append({'type':'snore_scored','points':10})
             app.events()
-            sound.assert_called_once_with('score')
+            sound.assert_called_once_with('snore')
             sound.reset_mock()
             g.events.append({'type':'snore_turn_scored','points':1})
             app.events()
@@ -559,29 +560,98 @@ class UITests(unittest.TestCase):
             self.assertIsNone(app.cards_confirmation)
             self.assertEqual(app.game.phase,'cards')
 
-    def test_match_ending_defers_achievement_toast_until_result_reveal_finishes(self):
-        from snorebattle.ending import DARKEN_MS,COUNT_MS,FINAL_SCORE_HOLD_MS,TOTAL_MS
+    def finish_match(self,scores,now=1000):
         app=self.app
-        app.game.players[0].score=12
-        app.game.players[1].score=34
-        with patch('pygame.time.get_ticks',return_value=1000):
+        for player,score in zip(app.game.players,scores):player.score=score
+        with patch('pygame.time.get_ticks',return_value=now):
+            app.render()
             app.game.finish()
             app.events()
             app.render()
-        self.assertFalse(app.message)
-        self.assertEqual(app.match_ending.winner,1)
-        self.assertEqual(app.buttons,[])
-        with patch('pygame.time.get_ticks',return_value=1000+DARKEN_MS+COUNT_MS+FINAL_SCORE_HOLD_MS-1):
-            app.render()
-        self.assertEqual(app.match_ending.last_counts,[12,34])
-        self.assertTrue(app.game.achievements.new)
-        with patch('pygame.time.get_ticks',return_value=1000+TOTAL_MS):
-            app.render()
-        self.assertIn('初次入夢',app.message)
-        self.assertFalse(app.game.achievements.new)
-        self.assertEqual(len(app.buttons),1)
-        app.buttons[0][1]()
-        self.assertEqual(app.scene,'menu')
+        return app.match_ending
+
+    def click_at(self,pos,now):
+        v=self.app.viewport
+        screen=(v.x+pos[0]*v.width/self.app.canvas.get_width(),v.y+pos[1]*v.height/self.app.canvas.get_height())
+        with patch('pygame.time.get_ticks',return_value=now):
+            self.app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=screen))
+            self.app.render()
+
+    def test_ending_plays_for_every_result_without_drawing_battle(self):
+        app=self.app
+        for scores,slapper_won in (((34,12),False),((12,34),True),((20,20),None)):
+            with self.subTest(scores=scores):
+                app.game=Game(app.config,app.catalog,seed=17);app.message=''
+                app.game.achievements.new.append('測試成就')
+                ending=self.finish_match(scores)
+                self.assertIs(ending.animation.won,slapper_won)
+                with patch.object(app,'battle') as battle:
+                    for elapsed in (3000,9000,16000,17499):
+                        with patch('pygame.time.get_ticks',return_value=1000+elapsed):app.render()
+                        self.assertEqual(app.buttons,[])
+                    self.assertFalse(app.message)
+                    with patch('pygame.time.get_ticks',return_value=1000+17500):app.render()
+                    battle.assert_not_called()
+                self.assertIn('測試成就',app.message)
+                self.assertEqual([tuple(rect) for rect,_ in app.buttons],[(60,682,250,52),(970,682,250,52)])
+                self.assertIs(app.match_ending,ending)
+
+    def test_match_ending_ignores_input_until_it_has_played_through(self):
+        app=self.app
+        for scores in ((34,12),(12,34),(20,20)):
+            with self.subTest(scores=scores):
+                app.game=Game(app.config,app.catalog,seed=17)
+                ending=self.finish_match(scores);game=app.game
+                with patch.object(ending.animation,'draw',wraps=ending.animation.draw) as draw:
+                    for elapsed in (300,700,3000,9000,16200,17499):
+                        for pos in ((640,400),(185,708),(1095,708),(1120,498),(1185,46)):
+                            self.click_at(pos,1000+elapsed)
+                            self.assertEqual(draw.call_args.args[1],elapsed)
+                            self.assertEqual(app.buttons,[])
+                        with patch('pygame.time.get_ticks',return_value=1000+elapsed):
+                            for key in (pygame.K_ESCAPE,pygame.K_F3,pygame.K_SPACE,pygame.K_RETURN):
+                                app.handle(pygame.event.Event(pygame.KEYDOWN,key=key,mod=0))
+                        self.assertEqual((app.scene,app.log_open,ending.started),('battle',False,1000))
+                self.assertIs(app.game,game);self.assertIs(app.match_ending,ending)
+                self.click_at((640,400),18500)
+                self.assertEqual((app.scene,len(app.buttons)),('battle',2))
+        self.click_at((185,708),18600)
+        self.assertEqual(app.scene,'menu');self.assertIsNone(app.match_ending)
+
+    def test_window_can_close_while_match_ending_plays(self):
+        self.finish_match((34,12))
+        with patch('pygame.time.get_ticks',return_value=3000):
+            self.app.handle(pygame.event.Event(pygame.QUIT))
+        self.assertFalse(self.app.running)
+
+    def test_match_ending_restart_plays_again_from_the_beginning(self):
+        app=self.app
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder)/'saves').mkdir()
+            with patch.object(app,'root',Path(folder)):
+                first=self.finish_match((34,12));old=app.game
+                self.click_at((640,400),18500)
+                self.click_at((1095,708),18600)
+                self.assertIsNot(app.game,old);self.assertEqual(app.game.phase,'action')
+                self.assertIsNone(app.match_ending)
+                second=self.finish_match((12,34),now=50000)
+                self.assertIsNot(second,first)
+                self.assertEqual((second.started,app.buttons),(50000,[]))
+
+    def test_tie_ending_passes_fifteen_random_cases(self):
+        app=self.app;passed=set()
+        for _ in range(4):
+            app.game=Game(app.config,app.catalog,seed=17)
+            ending=self.finish_match((20,20))
+            for elapsed in (6000,11500,17500):
+                with patch('pygame.time.get_ticks',return_value=1000+elapsed):app.render()
+            exam=ending.animation.exam
+            self.assertTrue(exam.tie)
+            self.assertEqual(len(exam.passed),15)
+            self.assertEqual((exam.judged(exam.TOTAL),sum(i<30 for i in exam.passed)),(30,15))
+            self.assertEqual(len(app.buttons),2)
+            passed.add(frozenset(exam.passed))
+        self.assertGreater(len(passed),1)
 
     def test_initial_action_and_center_marker(self):
         self.app.game.y=0
