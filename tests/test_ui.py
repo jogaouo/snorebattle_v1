@@ -481,7 +481,7 @@ class UITests(unittest.TestCase):
         with patch.object(app.assets,'sound') as sound:
             g.events.append({'type':'snore_scored','points':10})
             app.events()
-            sound.assert_called_once_with('score')
+            sound.assert_called_once_with('snore')
             sound.reset_mock()
             g.events.append({'type':'snore_turn_scored','points':1})
             app.events()

@@ -89,7 +89,7 @@ class Tutorial:
         self.return_page='cards' if lesson['group']=='cards' else 'home'
         self.step_index=0;self.block_until=0;self.animation=None;self.error='';self.phase_banner=None;self.pending_step_until=0
         self.turn_notice=None;self.notice_turn=None
-        a=self.app;a.game=game;a.scene='battle';a.lab_mode=None
+        a=self.app;a.reset_card_animation();a.game=game;a.scene='battle';a.lab_mode=None
         a.selected=None;a.detail_scroll=0;a.reset_hand_scroll()
         a._preview_key=None;a._preview_wave=None;a.log_open=False
         a.seen_events=len(game.events);a.message='';a.message_until=0
@@ -203,6 +203,14 @@ class Tutorial:
             phase_start=max(now+650 if self.app.camera_moving() else now,(self.turn_notice['start']+banners.TURN_MS) if banners.active(self.turn_notice) else now)
             self.phase_banner=dict(title=title,hint=hint,start=phase_start,duration_ms=2400)
 
+    def after_slap_animation(self,now):
+        """得分已在動畫裡演過，不再重複顯示；鏡頭到位後就接著說明。"""
+        self.animation=None
+        self.block_until=now
+        if self.pending_step_until:self.pending_step_until=now+1200
+        if self.turn_notice:self.turn_notice['start']=now+1200 if self.pending_step_until else now
+        if self.phase_banner:self.phase_banner['start']=max(self.phase_banner['start'],now)
+
     def phase_hint(self,phase):
         custom=self.lesson.get('phase_hints',{}).get(phase)
         if custom:return custom
@@ -245,7 +253,7 @@ class Tutorial:
         if self.ready() and self.current['kind'] in ('info','observe'):self.advance()
 
     def return_to_list(self):
-        a=self.app
+        a=self.app;a.reset_card_animation()
         self.page=self.return_page;self.lesson=None
         a.game=None;a.scene='tutorial';a.selected=None;a.log_open=False
         a.camera_x=a.camera_from=a.camera_target=0

@@ -76,6 +76,21 @@ class OnlineTests(unittest.TestCase):
         self.assertEqual((guest.scene,guest.online.page),('online','home'))
         self.assertIsNone(guest.match_ending);self.assertIsNone(guest.game)
 
+    def test_both_players_see_the_slap_animation_before_the_turn_notice(self):
+        host,guest=self.pair()
+        for action in ('to_cards','skip'):
+            revision=guest.game.revision;guest.command(action)
+            self.pump(lambda:all(a.game.revision>revision for a in self.apps))
+        self.assertTrue(host.game.eligible())
+        host.command('slap')
+        self.pump(lambda:all(a.slap_anim is not None for a in self.apps))
+        points=host.slap_anim.points
+        for app in self.apps:
+            self.assertEqual((app.slap_anim.points,app.game.players[1].score),(points,points))
+            app.slap_anim.started-=app.slap_anim.TOTAL;app.render()
+            self.assertIsNone(app.slap_anim);self.assertIsNotNone(app.online.turn_notice)
+            self.assertEqual(app.seen_events,len(app.game.events))
+
     def test_two_apps_full_match_preview_waiting_and_return(self):
         host,guest=self.pair()
         self.assertFalse(host.online.my_turn());self.assertTrue(guest.online.my_turn())

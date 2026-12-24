@@ -25,7 +25,7 @@ class Assets:
         self.sounds={}
         self.sfx_volume=1.0
         if pygame.mixer.get_init():
-            for name in ('card','card_select','slap','score','click'):
+            for name in ('card','card_select','slap','slap_swing','slap_boom','score','snore','click'):
                 path=self.root/'audio'/f'{name}.wav'
                 if path.exists():
                     try: self.sounds[name]=pygame.mixer.Sound(str(path))
@@ -76,5 +76,16 @@ class Assets:
         self.glide_sound=sound  # 保留參照，播放中不被回收
         return sound
 
-    def sound(self,name):
-        if self.sfx_volume>0 and name in self.sounds: self.sounds[name].play()
+    def synth(self,name,make):
+        """準備即時合成的音效，由呼叫端播放；make(取樣率,聲道數) 回傳 16-bit PCM。靜音或沒有音效裝置時不合成。"""
+        init=pygame.mixer.get_init()
+        if not init or init[1]!=-16 or self.sfx_volume<=0: return None
+        try: sound=pygame.mixer.Sound(buffer=make(init[0],init[2]))
+        except pygame.error: return None
+        sound.set_volume(self.sfx_volume*SOUND_GAIN.get(name,1.0))
+        return sound
+
+    def sound(self,name,gain=1.0):
+        if self.sfx_volume>0 and name in self.sounds:
+            channel=self.sounds[name].play()
+            if channel is not None and gain!=1.0: channel.set_volume(gain)
