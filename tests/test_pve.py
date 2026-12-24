@@ -202,6 +202,16 @@ class PvETests(unittest.TestCase):
                 self.assertEqual(self.app.lab_mode.human_role,role)
                 self.assertNotEqual(self.app.game.id,old_id)
 
+    def test_match_ending_restart_button_starts_same_singleplayer_match(self):
+        self.app.start_pve(1,'beginner');self.app.camera_duration=0;self.app.render()
+        old=self.app.game;old.players[1].score=30;old.finish();self.app.render()
+        ending=self.app.match_ending;self.assertTrue(ending.animation.won)
+        self.now+=ending.animation.TOTAL;self.app.render()
+        self.app.buttons[1][1]();self.app.render()
+        self.assertIsNot(self.app.game,old);self.assertIsNone(self.app.match_ending)
+        self.assertEqual((self.app.lab_mode.kind,self.app.lab_mode.human_role,self.app.lab_mode.difficulty),
+                         ('pve',1,'beginner'))
+
     def test_leaving_saves_partial_game_and_debug_menu_can_find_it(self):
         self.app.start_pve(0);game=self.app.game
         self.app.set_scene('menu')

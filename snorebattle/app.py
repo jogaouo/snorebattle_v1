@@ -135,6 +135,7 @@ class App:
         self.seen_events=0
         self.cards_confirmation=None
         self.match_ending=None
+        self._battle_frame_id=None  # 畫布上目前是哪一局的對戰畫面
         self.snore_score_animations=[]
         self._avatar_card_hold=None
         self._avatar_expression_state=None
@@ -424,15 +425,25 @@ class App:
                 self.notify('成就解鎖：'+'、'.join(self.game.achievements.new))
             self.game.achievements.new.clear()
 
-    def draw_match_ending(self):
+    def sync_match_ending(self):
+        """對局結束時建立演出；離開或換局時清除，不留下上一局的狀態。"""
         if (self.scene!='battle' or self.game is None or self.game.phase!='ended'
                 or not self.has_match_ending()):
             self.match_ending=None
-            return False
-        now=pygame.time.get_ticks()
+            return None
         if self.match_ending is None or self.match_ending.game is not self.game:
-            self.match_ending=MatchEnding(self.game,now)
-        animated=self.match_ending.draw(self,now,ROLES,(CYAN,CORAL))
+            self.log_open=False
+            self.cards_confirmation=None
+            if self._battle_frame_id!=self.game.id:
+                self.draw_shared_night_background()
+                self.battle()
+            self.match_ending=MatchEnding(self.game,pygame.time.get_ticks(),self)
+        return self.match_ending
+
+    def draw_match_ending(self):
+        ending=self.sync_match_ending()
+        if ending is None:return False
+        animated=ending.draw(self,pygame.time.get_ticks())
         if not animated:self.show_achievements()
         return animated
 
@@ -1873,17 +1884,7 @@ class App:
         self.text('此處僅顯示公開事件與自己的抽牌結果。' if self.online else '詳細參數與抽牌結果均保存在 saves/logs，可用於追查規則。',100,710,17,MUTED)
         self.button('關閉 F3',(990,724,180,42),self.toggle_log)
 
-    def render(self):
-        if self.scene!='battle':
-            self._card_visual_hover=None
-        if self.online:self.online.tick()
-        if self.tutorial and self.scene=='battle':self.tutorial.tick()
-        if self.scene=='battle' and self.lab_mode: self.lab_mode.tick()
-        wave_y=self.game.y if self.scene=='battle' and self.game and self.blackout_scope() is None else None
-        self.assets.music.set_wave(wave_y)
-        self.buttons=[]
-        self.button_texts=[]
-        self.update_camera()
+    def draw_scene(self):
         self.canvas.fill(BG)
         self.draw_shared_night_background()
         {'menu':self.menu,'setup':self.settings,'settings':self.settings,
@@ -1896,15 +1897,32 @@ class App:
         if self.scene=='battle':self.draw_snore_score_animation()
         if self.scene=='battle' and self.log_open: self.log_panel()
         self.draw_cards_confirmation()
+        self._battle_frame_id=self.game.id if self.scene=='battle' and self.game else None
+
+    def render(self):
+        if self.scene!='battle':
+            self._card_visual_hover=None
+        if self.online:self.online.tick()
+        if self.tutorial and self.scene=='battle':self.tutorial.tick()
+        if self.scene=='battle' and self.lab_mode: self.lab_mode.tick()
+        wave_y=self.game.y if self.scene=='battle' and self.game and self.blackout_scope() is None else None
+        self.assets.music.set_wave(wave_y)
+        self.buttons=[]
+        self.button_texts=[]
+        self.update_camera()
+        # 結算演出會蓋滿畫布，不必再畫底下的對局。
+        if self.sync_match_ending() is None:
+            self.draw_scene()
         ending_active=self.draw_match_ending()
         if not ending_active and self.message and pygame.time.get_ticks()<self.message_until:
-            self.draw_frame((300,7,680,46))
+            top=785 if self.match_ending is not None else 7  # 結算時放在比分下方，不擋標題
+            self.draw_frame((300,top,680,46))
             font=self.assets.font(18,bold=True)
             notice=self.message
             if font.size(notice)[0]>644:
                 while font.size(notice+'…')[0]>644:notice=notice[:-1]
                 notice+='…'
-            self.text(notice,318,18,18,GOLD)
+            self.text(notice,318,top+11,18,GOLD)
         sw,sh=self.screen.get_size()
         ratio=min(sw/WIDTH,sh/HEIGHT)
         size=(max(1,int(WIDTH*ratio)),max(1,int(HEIGHT*ratio)))
@@ -1927,6 +1945,10 @@ class App:
 
     def handle(self,event):
         if self.online and self.online.handle(event):return
+        ending=self.sync_match_ending()
+        if ending is not None and event.type!=pygame.QUIT:
+            if ending.playing(pygame.time.get_ticks()):return  # 每次都完整播完，途中不接受操作
+            if event.type==pygame.MOUSEWHEEL or (event.type==pygame.KEYDOWN and event.key!=pygame.K_ESCAPE):return
         if self.cards_confirmation is not None:
             if event.type==pygame.KEYDOWN:
                 if event.key==pygame.K_ESCAPE:self.close_cards_confirmation()

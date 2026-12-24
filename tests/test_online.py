@@ -56,6 +56,26 @@ class OnlineTests(unittest.TestCase):
         self.assertEqual(host.online.role,1);self.assertEqual(guest.online.role,0)
         return host,guest
 
+    def test_match_ending_returns_to_online_lobby(self):
+        host,guest=self.pair()
+        for _ in range(60):
+            if host.game.phase=='ended' and guest.game.phase=='ended':break
+            actor=host if host.online.my_turn() else guest
+            revision=actor.game.revision
+            action='to_cards' if actor.game.phase=='action' else 'skip'
+            if actor.game.phase=='action' and actor.game.active==0 and actor.game.eligible():action='score'
+            actor.command(action)
+            self.pump(lambda:all(a.game.revision>revision for a in self.apps))
+        self.assertEqual(guest.game.phase,'ended')
+        labels=[];original=guest.button
+        def capture(label,*args,**kwargs):labels.append(label);return original(label,*args,**kwargs)
+        guest.match_ending.started-=guest.match_ending.animation.TOTAL
+        with patch.object(guest,'button',side_effect=capture):guest.render()
+        self.assertEqual(labels,['返回主畫面','返回連線大廳'])
+        guest.buttons[1][1]();guest.render()
+        self.assertEqual((guest.scene,guest.online.page),('online','home'))
+        self.assertIsNone(guest.match_ending);self.assertIsNone(guest.game)
+
     def test_two_apps_full_match_preview_waiting_and_return(self):
         host,guest=self.pair()
         self.assertFalse(host.online.my_turn());self.assertTrue(guest.online.my_turn())
