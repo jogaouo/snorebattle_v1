@@ -52,7 +52,7 @@ class MatchEnding:
         count = count_score(max(self.scores), sampled_time / COUNT_MS)
 
         def centered_text(label, x, y, size, color):
-            surface = app.assets.font(size).render(label, True, color)
+            surface = app.assets.font(size,bold=True).render(label, True, color)
             app.canvas.blit(surface, surface.get_rect(center=(x, y)))
 
         if self.winner is not None and count_time >= reveal_start:
@@ -61,7 +61,7 @@ class MatchEnding:
             ease = travel * travel * (3 - 2 * travel)
             x = round(positions[role] + (center - positions[role]) * ease)
             self.draw_particles(app.canvas, positions[role], colors[role], reveal)
-            app.draw_character(x, 420, role == 0, awake=True)
+            app.draw_player_avatar(role, 'snorer_idle' if role==0 else 'idle', center=(x,420))
             if travel >= 1:
                 centered_text(roles[role] + '獲勝', center, 565, 46, colors[role])
                 centered_text(f'巴掌 {self.scores[1]}  :  {self.scores[0]} 打呼',
@@ -69,7 +69,7 @@ class MatchEnding:
         else:
             for role, x in enumerate(positions):
                 shown = min(self.scores[role], count)
-                app.draw_character(x, 420, role == 0, awake=True)
+                app.draw_player_avatar(role, 'snorer_idle' if role==0 else 'idle', center=(x,420))
                 centered_text(roles[role], x, 515, 24, colors[role])
                 size = min(80, round(30 + 12 * math.log10(shown + 1)))
                 if shown != self.last_counts[role]:

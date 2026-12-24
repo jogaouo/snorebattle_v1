@@ -185,7 +185,7 @@ class OnlineTests(unittest.TestCase):
         self.pump(lambda:all(a.game.revision==2 for a in self.apps))
         locked=next(c for c in host.game.players[1].hand if host.game.card_locked(1,c.uid))
         index=host.game.players[1].hand.index(locked)
-        host.render();x=249+index*134
+        host.render();x=host._hand_card_rects[locked.uid].left
         self.assertEqual(tuple(host.canvas.get_at((x+18,600)))[:3],(130,24,36))
         self.assertFalse(any(rect.collidepoint(x+60,668) for rect,fn in host.buttons))
         host.select_hand(locked.uid,index);host.select(locked.uid)
@@ -215,6 +215,6 @@ class OnlineTests(unittest.TestCase):
             self.assertFalse(app.camera_moving())
             with patch.object(app.online,'draw_turn_notice'):
                 app.render()
-            self.assertEqual(tuple(app.canvas.get_at((640,269)))[:3],(247,204,113))
+            self.assertEqual(tuple(app.canvas.get_at((640,284)))[:3],(247,204,113))
         self.assertEqual(host.online.turn_notice['text'],'我的回合')
         self.assertEqual(guest.online.turn_notice['text'],'對方的回合')

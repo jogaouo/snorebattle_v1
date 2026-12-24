@@ -86,7 +86,8 @@ class LabModeTests(unittest.TestCase):
             self.assertIsNone(app.game.save_dir)
             before=app.game.revision
             app.command('to_cards');self.assertEqual(app.game.revision,before)
-            app.lab_mode.tick();self.assertGreater(app.game.revision,before)
+            with patch('pygame.time.get_ticks',return_value=app.lab_mode.next_action):
+                app.lab_mode.tick();self.assertGreater(app.game.revision,before)
             app.render()
 
 
@@ -123,7 +124,7 @@ class LabModeTests(unittest.TestCase):
                 self.assertEqual(app.hand_offset,4)
                 mode.prepare_upcoming()
                 self.assertEqual(state_digest(app.game),before)
-                self.assertEqual(app.selected_details()[0]['name'],name)
+                self.assertEqual(app.selected_details()['name'],name)
                 app.render()
                 mode.playing=True;deadline=mode.next_action
             with patch('pygame.time.get_ticks',return_value=deadline-1):

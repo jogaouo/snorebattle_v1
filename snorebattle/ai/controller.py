@@ -6,13 +6,13 @@ class ComputerController:
     def __init__(self,app,human_role,agent,observe):
         self.app=app;self.human_role=int(human_role)
         self.agent=agent;self.observe=observe
-        self.applying=False;self.next_action=0;self.message=''
+        self.applying=False;self.next_action=pygame.time.get_ticks()+1000;self.message=''
 
     def is_bot_turn(self):
         return self.app.game.active!=self.human_role and self.app.game.phase!='ended'
 
     def after_command(self,*args):
-        self.next_action=pygame.time.get_ticks()+450
+        self.next_action=pygame.time.get_ticks()+1450
 
     def tick(self):
         app=self.app

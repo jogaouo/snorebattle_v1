@@ -2,6 +2,7 @@
 from copy import deepcopy
 import json
 import math
+import re
 import pygame
 from .core import Game,Command
 from .scoring import slap_points
@@ -144,7 +145,12 @@ class Tutorial:
         if self.ready() and step and step.get('confirm_on_play') and action=='play':
             if uid is None:return False
             if uid!=self.card_uid(step['card']):
-                self.show_feedback('不對喔，再想想吧！')
+                feedback='不對喔，再想想吧！'
+                if self.lesson['id']=='snorer':
+                    _,height=self.next_landing()
+                    if abs(height)<self.app.game.config['amplitude']:
+                        feedback=f'不對喔，{height:+.1f} 還在兩條閾值線之間。'
+                self.show_feedback(feedback)
                 return False
             self.advance()
             return True
@@ -287,18 +293,24 @@ class Tutorial:
 
     def draw_intro(self):
         a=self.app;done=self.completed
-        a.text('新手教學' if self.page=='home' else '關於卡牌',65,50,38,CYAN)
-        a.wrap('選一關親自操作。手牌、對手出牌和落點都已安排好；選對才能往下。',68,115,1120,20,MUTED)
+        a.page_heading('新手教學' if self.page=='home' else '關於卡牌',65,39,38)
+        a.wrap('重看開頭動畫，或選一關練習角色與卡牌。' if self.page=='home' else
+               '挑一關親自試牌，看看效果如何改變對局。',68,115,1120,20,MUTED)
         if self.page=='home':
-            entries=[('snorer','關於打呼者','從不能得分開始，用出牌創造下一次得分，再自己答一次。'),
+            entries=[('opening','開頭動畫','從半夜的呼聲，看兩個室友如何開始今晚的對決。'),
+                     ('snorer','關於打呼者','用出牌替下一次落點創造得分機會。'),
                      ('slapper','關於打巴掌者','先保留低分機會，出牌創造高點，再挑戰第二次出手。'),
                      ('cards','關於卡牌','分關體驗波型、建立優勢、時間與特殊效果。')]
         else:entries=[(l['id'],l['title'],l.get('summary','點選開始演示，依序認識卡牌效果。')) for l in self.lessons.values() if l['group']=='cards']
         for i,(id,title,description) in enumerate(entries):
-            y=(205+i*125) if self.page=='home' else (175+i*125)
-            a.panel((65,y,1150,108))
+            y=175+i*125
+            a.draw_frame((65,y,1150,108))
             a.text(title,90,y+16,26)
             a.text(description,92,y+62,18,MUTED)
+            if id=='opening':
+                a.button('重看開頭動畫',(950,y+27,240,48),
+                         lambda:a.start_opening(return_scene='tutorial'),accent=True)
+                continue
             if id=='cards':
                 total=sum(l['group']=='cards' for l in self.lessons.values())
                 count=sum(l['group']=='cards' and l['id'] in done for l in self.lessons.values())
@@ -317,53 +329,37 @@ class Tutorial:
     def show_cards(self):self.page='cards'
 
     def draw_overlay(self):
-        a=self.app;g=a.game;step=self.current
+        a=self.app;step=self.current
         if self.pending_step_until:
-            a.panel((305,80,670,70),PANEL)
-            a.text('打巴掌！波形重置，直接換打呼者行動。',330,100,25,GOLD)
+            self.draw_lesson_header()
+            self.draw_avatar_narration('啪！波形重置。接著換打呼者行動。')
             self.draw_animation()
             return
         if banners.active(self.turn_notice):
+            self.draw_lesson_header()
             banners.draw_turn(a,self.turn_notice)
             return
         if self.banner_active():
+            self.draw_lesson_header()
             self.draw_phase_banner(self.phase_banner)
             return
-        if step.get('presentation')=='locate_chances':
-            self.draw_chance_location()
-            return
-        spotlight=bool(step.get('focus'))
+        focus=step.get('focus','')
+        spotlight=bool(focus)
         presentation=step.get('presentation')
-        if step.get('focus')=='special_flashlight':
-            # Keep the real hand at its normal size and under the cursor's beam.
-            a.panel((185,165,910,155),PANEL)
-            a.text(step['title'],210,182,29,GOLD)
-            a.wrap(self.format_text(step['hint']),210,229,860,22,TEXT,line_height=30,max_lines=2)
-        elif step.get('focus','').startswith('special_'):self.draw_special_focus(a.canvas.copy())
-        elif step.get('focus') in ('hand_limit','preview_range','interval','duration'):self.draw_stat_focus(a.canvas.copy())
-        elif step.get('focus','').startswith('wave_'):self.draw_wave_comparison()
-        elif spotlight:self.draw_spotlight(a.canvas.copy())
-        elif presentation=='role_intro':self.draw_role_intro()
+        if focus.startswith('special_') and focus!='special_flashlight':
+            self.draw_special_focus(a.canvas.copy())
+        elif focus in ('hand_limit','preview_range','interval','duration'):self.draw_stat_focus(a.canvas.copy())
+        elif focus.startswith('wave_'):self.draw_wave_comparison()
+        elif spotlight and focus!='special_flashlight':self.draw_spotlight(a.canvas.copy())
+        elif presentation=='role_intro':a.translucent_rect(a.canvas.get_rect(),(0,0,0),155)
+        elif presentation=='locate_chances':self.draw_chance_location()
         elif presentation=='action_banner':self.draw_phase_banner()
         elif presentation in ('locate_score','locate_slap'):self.draw_score_location()
-        a.panel((30,8,1220,102),PANEL)
-        a.text(f'{self.lesson["title"]} · {self.step_index+1}/{len(self.lesson["steps"])}',48,17,22,GOLD)
-        a.text(f'巴掌 {g.players[1].score}：{a.displayed_snore_score()} 打呼',770,19,19,CYAN)
-        role_lesson=self.uses_story_template
-        if role_lesson:
-            if self.error:
-                a.wrap('示範暫停，請返回清單重試。',48,55,975,18,TEXT,max_lines=2)
-            elif step['kind'] in ('command','select') or (step['kind']=='observe' and not spotlight and presentation!='role_intro') or presentation=='preview_hold':
-                self.draw_step_prompt()
-        else:
-            hint=('示範暫停，請返回清單重試。' if self.error else self.feedback or self.auto_label or (step.get('title','') if spotlight else step.get('hint')) or step.get('title',''))
-            a.text('旁白',48,55,17,CYAN)
-            a.wrap(self.format_text(hint),104,53,919,18,TEXT,line_height=25,max_lines=2)
+        self.draw_lesson_header()
         self.drawing_controls=True
         try:
             if step['kind']!='info':
                 a.button('返回清單',(1060,20,165,36),self.return_to_list)
-            if not role_lesson:a.text('依提示親自操作',1066,73,16,MUTED)
             if step['kind'] in ('observe','finish'):
                 label='完成教學' if step['kind']=='finish' else '下一步'
                 rect=(970,752,250,50) if spotlight or presentation=='role_intro' else (850,475,380,46)
@@ -372,67 +368,106 @@ class Tutorial:
         if not spotlight:self.draw_focus()
         self.draw_animation()
         if step['kind']=='info':self.draw_info_card()
+        elif presentation!='action_banner':
+            self.draw_avatar_narration()
         self.draw_feedback()
         if step['kind']=='showcase' and not self.error:
-            a.panel((970,752,250,62),PANEL)
+            a.draw_frame((970,752,250,62))
             a.text('展示中…',990,760,19,GOLD)
             a.text('稍後自動繼續',990,787,17,TEXT)
 
-    def draw_step_prompt(self):
+    def draw_lesson_header(self):
         a=self.app
-        text=self.format_text(self.current.get('hint',self.current.get('title','')))
-        if self.current['kind'] in ('command','select'):text='本步依金框操作。'+text
-        a.panel((205,768,640,66),PANEL,10)
-        a.wrap(text,219,777,612,17,TEXT,line_height=20,max_lines=3)
+        header=pygame.Rect(24,7,1226,112)
+        a.draw_frame(header,(22,35,58))
+        a.text(f'{self.lesson["title"]} · {self.step_index+1}/{len(self.lesson["steps"])}',48,17,22,GOLD)
+        a.draw_battle_score()
+        phase={'action':'行動階段','cards':'出牌階段'}.get(a.game.phase)
+        if phase:a.text(phase,48,54,18,MUTED)
+
+    def draw_avatar_narration(self,message=None,*,started=None):
+        a=self.app;step=self.current
+        compact=message is not None or step['kind'] in ('command','select','auto') or step.get('presentation')=='preview_hold'
+        controls_at_bottom=step.get('focus')=='special_flashlight'
+        compact=compact or controls_at_bottom
+        elapsed=max(0,pygame.time.get_ticks()-(self.focus_started if started is None else started))
+        if started is None and self.phase_banner:
+            elapsed=min(elapsed,max(0,pygame.time.get_ticks()-self.phase_banner['start']-self.phase_banner['duration_ms']))
+
+        focus=step.get('focus')
+        expression='snorer_idle' if self.role==0 else 'idle'
+        if step['kind']=='finish' or step.get('action') in ('score','slap'):expression='score'
+        elif focus in ('score_button','next_landing') or (
+                self.feedback_animation and pygame.time.get_ticks()-self.feedback_animation['start']<self.feedback_animation['duration']):
+            expression='surprised'
+        elif step['kind']=='select':expression='cards'
+        elif step.get('action')=='play':expression='mischief'
+        elif step['kind']=='auto':expression='sleep'
+        bounce=round(12*math.sin(math.pi*min(1,elapsed/360)))
+        a.draw_player_avatar(self.role,expression,center=(116,732-bounce))
+
+        text=message or ('示範暫停，請返回清單重試。' if self.error else self.format_text(
+            step.get('hint',step.get('body',''))))
+        clauses=[part.strip() for part in re.split(r'(?<=[。！？；])|\n',text) if part.strip()]
+        if message is None and step.get('footer'):clauses.append(self.format_text(step['footer']))
+        left=198
+        right=948 if controls_at_bottom or not compact else 1208
+        panel=pygame.Rect(left,762 if compact else 565,right-left,72 if compact else 180)
+        a.draw_frame(panel,PANEL)
+        y=panel.top+8
+        if not compact and step.get('title'):
+            a.text(step['title'],panel.left+18,y,25,GOLD)
+            y+=36
+        size=17 if compact else 20
+        font=a.assets.font(size,bold=True)
+        for index,clause in enumerate(clauses):
+            progress=max(0,min(1,(elapsed+90-index*440)/230))
+            if progress==0:break
+            rise=round(9*(1-progress)**2)
+            for line in a.description_lines(clause,panel.width-36,size,bold=True):
+                picture=font.render(line,True,CYAN if clause==step.get('footer') else TEXT)
+                picture.set_alpha(round(255*progress))
+                a.canvas.blit(picture,(panel.left+18,y+rise))
+                y+=size+(3 if compact else 4)
 
     def show_feedback(self,text):
         self.feedback=text
-        self.feedback_animation=dict(text=text,start=pygame.time.get_ticks())
+        self.feedback_animation=dict(text=text,start=pygame.time.get_ticks(),
+                                     duration=2200)
 
     def draw_feedback(self):
         notice=self.feedback_animation
         if not notice:return
         elapsed=pygame.time.get_ticks()-notice['start']
-        if elapsed>=1500:return
+        duration=notice['duration']
+        if elapsed>=duration:return
         # 類似得分浮字，彈起後稍留再淡出；不鎖定選牌，也不改對局狀態。
-        rise=18*(1-(1-min(1,elapsed/220))**3)+8*min(1,elapsed/1500)
-        alpha=255 if elapsed<1150 else round(255*(1500-elapsed)/350)
+        rise=18*(1-(1-min(1,elapsed/220))**3)+8*min(1,elapsed/duration)
+        alpha=round(255*min(1,(duration-elapsed)/350))
         text=self.app.assets.font(27).render(notice['text'],True,(255,146,124))
         panel=pygame.Surface((text.get_width()+36,54),pygame.SRCALPHA)
         pygame.draw.rect(panel,(*PANEL,240),panel.get_rect(),border_radius=10)
         panel.blit(text,text.get_rect(center=panel.get_rect().center));panel.set_alpha(alpha)
         self.app.canvas.blit(panel,panel.get_rect(center=(525,558-round(rise))))
 
-    def draw_role_intro(self):
-        a=self.app
-        shade=pygame.Surface((1280,840),pygame.SRCALPHA);shade.fill((0,0,0,155));a.canvas.blit(shade,(0,0))
-        box_x=95 if self.role==0 else 220
-        a.panel((box_x,205,960,320),PANEL)
-        pygame.draw.rect(a.canvas,GOLD,(box_x,205,960,320),3,border_radius=18)
-        a.text(self.current['title'],box_x+35,240,37,GOLD)
-        a.wrap(self.format_text(self.current.get('hint',self.current.get('body',''))),box_x+35,318,870,24 if self.current.get('presentation')=='story' else 27,TEXT,line_height=36 if self.current.get('presentation')=='story' else 42,max_lines=4)
-        a.text(self.current.get('footer','' if self.current.get('presentation')=='story' else '到終點時，分數比較高的人獲勝。'),box_x+35,460,25,CYAN)
-        a.draw_character(1175 if self.role==0 else 105,660,self.role==0,awake=True)
-
     def draw_phase_banner(self,banner=None):
         step=banner or self.current
-        banners.draw(self.app,step.get('title','行動階段'),step.get('hint',''),
-                     step.get('start',self.focus_started),step['duration_ms'])
+        started=step.get('start',self.focus_started)
+        banners.draw(self.app,step.get('title','行動階段'),'',
+                     started,step['duration_ms'])
+        if step.get('hint'):
+            self.draw_avatar_narration(step['hint'],started=started)
 
     def draw_chance_location(self):
         a=self.app
-        rect=pygame.Rect(780,20,190,50)
+        rect=a.slap_badge_rect()
         border=GOLD if math.sin((pygame.time.get_ticks()-self.focus_started)/180)>0 else CYAN
         pygame.draw.rect(a.canvas,border,rect.inflate(12,12),4,border_radius=12)
-        a.panel((440,135,700,110),PANEL)
-        a.text('剩餘的巴掌機會，在這裡！',465,151,27,GOLD)
-        a.wrap('先記住它在戰鬥畫面上的位置。',465,197,650,21,TEXT,line_height=28,max_lines=1)
-        self.draw_arrow((850,130),(875,80))
 
     def draw_special_focus(self,background):
-        a=self.app;g=a.game;step=self.current
+        a=self.app;step=self.current
         hand=step['focus']=='special_hand'
-        target=pygame.Rect(195,530,640,240) if hand else pygame.Rect(40,119,1200,300)
+        target=self.hand_focus_rect() if hand else pygame.Rect(40,119,1200,300)
         dest=pygame.Rect(140,145,1000,400) if hand else pygame.Rect(100,150,1080,330)
         shade=pygame.Surface((1280,840),pygame.SRCALPHA);shade.fill((0,0,0,185));a.canvas.blit(shade,(0,0))
         elapsed=max(0,pygame.time.get_ticks()-self.focus_started)
@@ -441,19 +476,12 @@ class Tutorial:
         crop=pygame.Rect(*(round(v+(end-v)*ease) for v,end in zip(wide,target))).clip(background.get_rect())
         a.canvas.blit(pygame.transform.smoothscale(background.subsurface(crop),dest.size),dest)
         pygame.draw.rect(a.canvas,GOLD,dest.inflate(8,8),3,border_radius=12)
-        opponent=bool(step.get('show_opponent'))
-        box_x,box_width=(220,995) if opponent else (65,915)
-        a.panel((box_x,575,box_width,170),PANEL)
-        a.text(step['title'],box_x+25,592,29,GOLD)
-        a.wrap(self.format_text(step['hint']),box_x+25,638,box_width-50,21,TEXT,line_height=29,max_lines=3)
-        a.draw_character(105 if opponent else 1175,660,not opponent,awake=True)
-
     def draw_stat_focus(self,background):
         a=self.app;g=a.game;step=self.current;focus=step['focus']
         elapsed=max(0,pygame.time.get_ticks()-self.focus_started)
         ease=min(1,elapsed/650);ease=ease*ease*(3-2*ease)
         shade=pygame.Surface((1280,840),pygame.SRCALPHA);shade.fill((0,0,0,185));a.canvas.blit(shade,(0,0))
-        if focus=='hand_limit':target=pygame.Rect(195,530,640,240);dest=pygame.Rect(140,145,1000,400)
+        if focus=='hand_limit':target=self.hand_focus_rect();dest=pygame.Rect(140,145,1000,400)
         elif focus=='preview_range':target=pygame.Rect(340,149,600,240);dest=pygame.Rect(140,145,1000,400)
         elif focus=='interval':target=pygame.Rect(36,425,480,42);dest=pygame.Rect(180,220,900,100)
         else:target=pygame.Rect(40,119,1200,340);dest=pygame.Rect(100,145,1080,306)
@@ -463,7 +491,7 @@ class Tutorial:
         pygame.draw.rect(a.canvas,GOLD,dest.inflate(8,8),3,border_radius=12)
         def screen(x,y):return dest.x+(x-crop.x)*dest.width/crop.width,dest.y+(y-crop.y)*dest.height/crop.height
         if focus=='hand_limit':
-            px,py=screen(200,534)
+            px,py=screen(a.hand_viewport().left-5,534)
             w=330*dest.width/crop.width;h=30*dest.height/crop.height
             pygame.draw.rect(a.canvas,GOLD,(px,py,w,h),3,border_radius=8)
         elif focus=='preview_range':
@@ -491,23 +519,12 @@ class Tutorial:
                 if inner.left<=old_x<=inner.right:
                     mx,my=screen(old_x,inner.top);bottom=screen(old_x,inner.bottom)[1]
                     for yy in range(round(my),round(bottom),16):pygame.draw.line(a.canvas,MUTED,(round(mx),yy),(round(mx),min(yy+8,round(bottom))),2)
-        a.panel((65,575,915,170),PANEL)
-        a.text(step['title'],90,592,29,GOLD)
-        a.wrap(self.format_text(step['hint']),90,640,860,22,TEXT,line_height=30,max_lines=3)
-        a.draw_character(1175,660,True,awake=True)
-
     def draw_score_location(self):
         a=self.app
         elapsed=pygame.time.get_ticks()-self.focus_started
         rect=pygame.Rect(45,475,150 if self.role==0 else 225,46)
         border=GOLD if math.sin(elapsed/180)>0 else CYAN
         pygame.draw.rect(a.canvas,border,rect.inflate(12,12),4,border_radius=12)
-        a.panel((280,455,760,112),PANEL)
-        pygame.draw.rect(a.canvas,GOLD,(280,455,760,112),2,border_radius=12)
-        a.text(self.current['title'],305,467,26,GOLD)
-        a.wrap(self.current['hint'],305,508,710,20,TEXT,line_height=28,max_lines=2)
-        self.draw_arrow((278,500),(205 if self.role==0 else 270,499))
-
     def wave_comparison(self):
         g=self.app.game;focus=self.current['focus']
         card=next(c for c in g.players[g.active].hand if c.uid==self.app.selected)
@@ -556,11 +573,6 @@ class Tutorial:
             a.text(f'原落點 {old:+.1f}',rect.left+20,rect.bottom-35,22,CYAN)
             a.text(f'新落點 {new:+.1f}',rect.left+300,rect.bottom-35,22,colors[1])
         pygame.draw.rect(a.canvas,GOLD,rect,3,border_radius=12)
-        a.panel((65,575,915,170),PANEL)
-        a.text(step['title'],90,592,29,GOLD)
-        a.wrap(step['hint'],90,640,860,22,TEXT,line_height=30,max_lines=3)
-        a.draw_character(1175,660,True,awake=True)
-
     def draw_spotlight(self,background):
         """只放大正式畫面截圖，不改遊戲座標、落點或操作範圍。"""
         a=self.app;step=self.current;focus=step['focus']
@@ -569,7 +581,7 @@ class Tutorial:
         shade=pygame.Surface((1280,840),pygame.SRCALPHA)
         shade.fill((0,0,0,int(165+25*ease)));a.canvas.blit(shade,(0,0))
         if focus in ('score_button','slap_button','slap_chances'):
-            target=pygame.Rect(770,15,210,70) if focus=='slap_chances' else pygame.Rect(35,465,170 if focus=='score_button' else 245,66)
+            target=a.slap_badge_rect().inflate(20,20) if focus=='slap_chances' else pygame.Rect(35,465,170 if focus=='score_button' else 245,66)
             dest=pygame.Rect(95,235,560,217)
         else:
             inner=self.graph_geometry[0]
@@ -583,13 +595,6 @@ class Tutorial:
         if focus in ('score_button','slap_button','slap_chances'):
             self.draw_symbol('？' if focus=='score_button' else '！',590,175+int(math.sin(elapsed/170)*5))
             a.text('灰色：現在還不能按' if focus=='score_button' else '剩餘的出手機會' if focus=='slap_chances' else '亮起來：現在可以打！',175,485,24,GOLD)
-            bubble=pygame.Rect(700,200,510,310)
-            a.panel(bubble,PANEL)
-            pygame.draw.rect(a.canvas,GOLD,bubble,2,border_radius=14)
-            if self.role==0:pygame.draw.polygon(a.canvas,PANEL,[(1120,505),(1160,570),(1180,505)])
-            a.text(step['title'],725,225,30,GOLD)
-            a.wrap(self.format_text(step['hint']),725,290,460,23,TEXT,line_height=34,max_lines=6)
-            a.draw_character(1175 if self.role==0 else 105,660,self.role==0,awake=True)
         else:
             inner,left_x,pps,scale,cy=self.graph_geometry
             marker_y=a.game.wave.value(a.camera_x) if a.camera_moving() else a.game.y
@@ -633,13 +638,6 @@ class Tutorial:
                 pygame.draw.line(a.canvas,GOLD,(dest.left,int(y)),(dest.right,int(y)),2)
                 a.panel((dest.right-82,int(y)-27,74,25),(15,22,40),4)
                 a.text(label,dest.right-70,int(y)-27,20,GOLD)
-            box_x=65 if self.role==0 else 300
-            a.panel((box_x,575,915,170),PANEL)
-            pygame.draw.rect(a.canvas,GOLD,(box_x,575,915,170),2,border_radius=14)
-            a.text(step['title'],box_x+25,592,29,GOLD)
-            a.wrap(self.format_text(step['hint']),box_x+25,640,860,22,TEXT,line_height=30,max_lines=3)
-            a.draw_character(1175 if self.role==0 else 105,660,self.role==0,awake=True)
-
     def draw_symbol(self,symbol,x,y):
         font=self.app.assets.font(55)
         previous=font.get_bold()
@@ -656,6 +654,10 @@ class Tutorial:
         points=[end]+[(end[0]-18*math.cos(angle+offset),end[1]-18*math.sin(angle+offset)) for offset in (-.5,.5)]
         pygame.draw.polygon(self.app.canvas,GOLD,points)
 
+    def hand_focus_rect(self):
+        viewport=self.app.hand_viewport()
+        return pygame.Rect(viewport.left-10,530,viewport.width+30,240)
+
     def draw_focus(self):
         if not self.ready():return
         step=self.current;a=self.app;focus=[]
@@ -663,7 +665,7 @@ class Tutorial:
             rects={'score':(45,475,150,46),'slap':(45,475,225,46),'to_cards':(1010,475,225,46),'play':(650,475,180,46)}
             focus=[rects[step['action']]]
         elif step['kind']=='select':
-            if step.get('quiz'):focus=[(205,566,610,195)]
+            if step.get('quiz'):focus=[a.hand_viewport()]
             else:
                 rect=a._hand_card_rects.get(self.card_uid(step['card']))
                 if rect:focus=[rect]
@@ -671,18 +673,17 @@ class Tutorial:
 
     def draw_info_card(self):
         a=self.app;step=self.current
-        if step.get('presentation')=='story':
-            self.draw_role_intro()
-            a.buttons=[]
-            self.drawing_controls=True
-            try:a.button('下一步',(510,642,260,46),self.acknowledge,enabled=self.ready(),accent=True)
-            finally:self.drawing_controls=False
-            return
         shade=pygame.Surface((1280,840),pygame.SRCALPHA);shade.fill((0,0,0,150));a.canvas.blit(shade,(0,0))
         a.buttons=[]
-        a.panel((190,145,900,565),PANEL)
-        pygame.draw.rect(a.canvas,GOLD,(190,145,900,565),3,border_radius=14)
-        a.text(step['title'],220,175,29,GOLD)
+        if step.get('presentation')!='story':self.draw_info_artwork(step)
+        self.draw_avatar_narration()
+        self.drawing_controls=True
+        try:a.button('下一步',(970,752,250,50),self.acknowledge,enabled=self.ready(),accent=True)
+        finally:self.drawing_controls=False
+
+    def draw_info_artwork(self,step):
+        a=self.app
+        a.draw_frame((190,145,900,390))
         image=a.assets.tutorial_image(step.get('image'))
         if image is not None:
             ratio=min(840/image.get_width(),180/image.get_height())
@@ -691,11 +692,6 @@ class Tutorial:
         else:
             a.panel((220,235,840,165),(34,48,72))
             a.wrap(step.get('emphasis',''),250,290,780,28,GOLD,line_height=36,max_lines=2)
-        a.wrap(self.format_text(step['body']),225,435,830,21,TEXT,line_height=29,max_lines=6)
-        self.drawing_controls=True
-        try:
-            a.button('下一步',(510,642,260,46),self.acknowledge,enabled=self.ready(),accent=True)
-        finally:self.drawing_controls=False
 
     def draw_graph_hint(self,inner,left_x,pps,scale,cy,preview):
         self.graph_geometry=(inner.copy(),left_x,pps,scale,cy)
@@ -708,9 +704,9 @@ class Tutorial:
         pygame.draw.circle(a.canvas,GOLD,(int(px),int(py)),6)
         label='選牌後預覽：' if a.selected is not None else ''
         text=f'{label}下次輪到你 x={x:g}  {y:+.1f}'
-        width,height=a.assets.font(15).size(text)
-        lx=min(inner.right-width-6,max(inner.left+6,px+10));ly=max(inner.top+5,py-height-10)
-        a.panel((lx-3,ly-2,width+6,height+4),(15,22,40),4);a.text(text,lx,ly,15,GOLD)
+        width,height=a.assets.font(15,bold=True).size(text)
+        lx=min(inner.right-width-8,max(inner.left+8,px+12));ly=max(inner.top+5,py-height-14)
+        a.panel((lx-6,ly-3,width+12,height+6),(15,22,40),4);a.text(text,lx,ly,15,GOLD)
 
     def draw_animation(self):
         if not self.animation:return

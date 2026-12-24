@@ -1,4 +1,5 @@
 from copy import deepcopy
+from itertools import takewhile
 from pathlib import Path
 import json
 import math
@@ -21,16 +22,20 @@ from .card_visuals import (
 
 WIDTH,HEIGHT=1280,840
 SETTINGS_VIEW=pygame.Rect(20,100,1240,640)
+SETTINGS_RULES_Y=318
+SETTINGS_CARDS_Y=SETTINGS_RULES_Y+330
 BG=(15,22,40); PANEL=(25,37,60); LINE=(53,70,98)
 TEXT=(231,238,249); MUTED=(151,169,194); CYAN=(89,216,211)
 CORAL=(255,146,124); GOLD=(247,204,113); PREVIEW=(220,159,255)
 MENU_BG_TOP=(11,16,32); MENU_BG_BOTTOM=(22,31,54)
-MENU_TEAL=(45,212,191); MENU_BLUE=(56,189,248)
+MENU_BLUE=(56,189,248)
 CATEGORIES={'波形':CYAN,'功能':(146,180,255),'特殊':(200,157,247)}
 PHASES={'landing':'落點','action':'行動','cards':'出牌','handoff':'換人','ended':'結算'}
 SCORE_EVENTS=('snore_scored','slapped')  # 打呼者每回合自動得分不播放得分音效
 SCORE_FLIGHT_MS=650
 SCORE_FADE_MS=700
+CARD_ACTION_RECTS={'play':(650,475,180,46),'discard':(840,475,180,46),
+                   'skip':(1030,475,200,46)}
 EVENT_NAMES={'card_played':'出牌','card_discarded':'棄牌','landed':'落點','slapped':'打巴掌',
  'snore_turn_scored':'打呼回合得分','snore_scored':'打呼得分','deck_shuffled':'洗牌',
  'effects_cleared':'清除可重置效果','cards_drawn':'抽牌','turn_started':'回合開始',
@@ -62,12 +67,13 @@ class App:
                    max(1,round(moon.get_height()*moon_scale)))
         self.menu_moon_image=pygame.transform.smoothscale(moon,moon_size)
         self.battle_moon_image=pygame.transform.smoothscale(moon,(68,68))
-        self._unknown_cloud_cache=None
-        self._dream_bubble_cache={}
+        self._angular_cloud_cache=None
         self._dream_sheep_ground=self._make_dream_sheep(False)
         self._dream_sheep_jumping=self._make_dream_sheep(True)
         self.assets=Assets(root)
-        self.preferences={'sfx_volume':.7,'music_volume':.35,'tutorial_done':False,'tutorial_completed':[]}
+        self.preferences={'sfx_volume':.7,'music_volume':.35,'tutorial_done':False,'tutorial_completed':[],
+                          'opening_seen':False}
+        self.opening=None
         try:
             saved_preferences=json.loads((self.root/'saves/preferences.json').read_text(encoding='utf-8'))
             volume=saved_preferences.get('sfx_volume',.7)
@@ -77,6 +83,7 @@ class App:
             if not isinstance(volume,bool) and isinstance(volume,(int,float)) and math.isfinite(volume):
                 self.preferences['music_volume']=max(0.0,min(1.0,volume))
             self.preferences['tutorial_done']=saved_preferences.get('tutorial_done') is True
+            self.preferences['opening_seen']=saved_preferences.get('opening_seen') is True
             completed=saved_preferences.get('tutorial_completed',[])
             if isinstance(completed,list):
                 self.preferences['tutorial_completed']=list(dict.fromkeys(x for x in completed if isinstance(x,str)))
@@ -91,6 +98,7 @@ class App:
         self._settings_canvas=None
         self._settings_draw_offset=None
         self._settings_snapshot=None
+        self._settings_standard=None
         self.pve_difficulty='medium'
         self.pve_use_custom_settings=False
         self.config,self.catalog=load_data(root)
@@ -128,6 +136,9 @@ class App:
         self.cards_confirmation=None
         self.match_ending=None
         self.snore_score_animations=[]
+        self._avatar_card_hold=None
+        self._avatar_expression_state=None
+        self._avatar_sway_start=None
         self.flash_until=0
         self.camera_x=0.0
         self.camera_from=0.0
@@ -154,11 +165,23 @@ class App:
         self.menu_z_spawn_at=pygame.time.get_ticks()+random.randint(600,800)
         self.viewport=pygame.Rect(0,0,WIDTH,HEIGHT)
 
-    def text(self,text,x,y,size=20,color=TEXT):
-        self.canvas.blit(self.assets.font(size).render(str(text),True,color),(x,y))
+    def text(self,text,x,y,size=20,color=TEXT,*,bold=True):
+        self.canvas.blit(self.assets.font(size,bold=bold).render(str(text),True,color),(x,y))
+
+    def battle_status_text(self,text,y,size,color):
+        font=self.assets.font(size,bold=True)
+        while size>10 and font.size(text)[0]>380:
+            size-=1
+            font=self.assets.font(size,bold=True)
+        if font.size(text)[0]>380:
+            while font.size(text+'…')[0]>380:
+                text=text[:-1]
+            text+='…'
+        rendered=font.render(text,True,color)
+        self.canvas.blit(rendered,rendered.get_rect(midtop=(233,y)))
 
     def wrap(self,text,x,y,width,size=18,color=TEXT,line_height=None,max_lines=20):
-        font=self.assets.font(size)
+        font=self.assets.font(size,bold=True)
         line=''; lines=[]
         for char in str(text):
             if char=='\n' or font.size(line+char)[0]>width:
@@ -207,15 +230,90 @@ class App:
         rect=pygame.Rect(rect)
         mouse=self.mouse()
         if self._settings_draw_offset is not None:mouse=(mouse[0],mouse[1]-self._settings_draw_offset)
-        color=fill if fill is not None else (48,100,108) if accent else (43,59,85)
-        if enabled and rect.collidepoint(mouse): color=tuple(min(255,c+18) for c in color)
-        if not enabled: color=(74,83,98) if disabled_ready else (31,41,57)
-        self.panel(rect,color,9)
-        font=self.assets.font(18)
-        rendered=font.render(label,True,TEXT if enabled or disabled_ready else (92,108,131))
-        self.canvas.blit(rendered,rendered.get_rect(center=rect.center))
+        hovered=enabled and rect.collidepoint(mouse)
+        gray=label in ('主選單','成就頁面','設定','新手教學') or label.startswith(('返回','關閉','取消'))
+        if not enabled:
+            color=(74,83,98) if disabled_ready else (31,41,57)
+            ink=MUTED if disabled_ready else (85,100,125)
+            depth=(61,40,87) if disabled_ready else (40,32,60)
+            text_color=TEXT if disabled_ready else (92,108,131)
+        elif accent:
+            color=(61,223,198) if hovered else (39,194,170)
+            ink,depth,text_color=(155,248,218),(109,46,179),(9,38,44)
+        elif gray:
+            color=(65,75,97) if hovered else (53,62,82)
+            ink,depth,text_color=(139,154,174),(42,32,65),TEXT
+        else:
+            color=(29,56,73) if hovered else (18,32,53)
+            ink,depth,text_color=(125,232,216),(109,46,179),TEXT
+        if enabled and fill is not None:color=fill
+        face=self.draw_arcade_button(rect,color,ink,depth,enabled and not accent and not gray)
+        size=24 if rect.height>=55 else 21 if rect.height>=44 else 18
+        font=self.assets.font(size,bold=True)
+        while size>10 and font.size(label)[0]>face.width-8:
+            size-=1
+            font=self.assets.font(size,bold=True)
+        rendered=font.render(label,True,text_color)
+        self.canvas.blit(rendered,rendered.get_rect(center=face.center))
         self.button_texts.append((rendered.copy(),rect.copy()))
         if interactive: self.buttons.append((rect,fn))
+
+    def draw_arcade_button(self,rect,fill,ink,depth,inset_lines):
+        l,t,r,b=rect.left+2,rect.top,rect.right-7,rect.bottom-7
+        cut=min(7,(r-l)//3,(b-t)//3)
+        points=[(l+cut,t),(r-cut,t),(r,t+cut),(r,b-cut),
+                (r-cut,b),(l+cut,b),(l,b-cut),(l,t+cut)]
+        for offset in range(5,0,-1):
+            pygame.draw.polygon(self.canvas,depth,[(x+offset,y+offset) for x,y in points])
+        pygame.draw.polygon(self.canvas,fill,points)
+        pygame.draw.lines(self.canvas,ink,True,points,2)
+        if inset_lines and r-l>32:
+            for y in (t+5,b-5):
+                pygame.draw.line(self.canvas,(47,155,151),(l+13,y),(r-13,y))
+        return pygame.Rect(l,t,r-l+1,b-t+1)
+
+    def draw_frame(self,rect,fill=(22,35,58)):
+        rect=pygame.Rect(rect)
+        left,top,right,bottom=rect.left,rect.top,rect.right-1,rect.bottom-1
+        cut=11
+        outline=[(left+cut,top),(right-cut,top),(right,top+cut),
+                 (right,bottom-cut),(right-cut,bottom),(left+cut,bottom),
+                 (left,bottom-cut),(left,top+cut)]
+        if fill is not None:
+            pygame.draw.polygon(self.canvas,fill,outline)
+        for offset in (4,2):
+            pygame.draw.lines(self.canvas,(80,48,128),True,
+                              [(x+offset,y+offset) for x,y in outline],2)
+        pygame.draw.lines(self.canvas,(84,170,173),True,outline,2)
+        for y in (top,bottom):
+            pygame.draw.line(self.canvas,(132,216,210),(left+cut+5,y),
+                             (left+cut+47,y),2)
+            pygame.draw.line(self.canvas,(132,216,210),(right-cut-47,y),
+                             (right-cut-5,y),2)
+
+    def page_heading(self,label,x,y,size=34):
+        width,height=self.assets.font(size,bold=True).size(label)
+        self.draw_frame((x-18,y-10,max(260,width+44),height+20))
+        self.text(label,x,y,size,CYAN)
+
+    def draw_hand_corners(self,rect):
+        for x,y,dx,dy in (
+            (rect.left,rect.top,1,1), (rect.right-1,rect.top,-1,1),
+            (rect.left,rect.bottom-1,1,-1), (rect.right-1,rect.bottom-1,-1,-1),
+        ):
+            def point(px,py):
+                return round(x+dx*px),round(y+dy*py)
+
+            curve=[point(25-25*math.cos(step*math.pi/32),
+                         25-25*math.sin(step*math.pi/32)) for step in range(17)]
+            points=[point(0,38),*curve,point(50,0)]
+            pygame.draw.lines(self.canvas,(71,47,119),False,
+                              [(px+4*dx,py+4*dy) for px,py in points],3)
+            pygame.draw.lines(self.canvas,(104,188,190),False,points,2)
+            pygame.draw.circle(self.canvas,(135,221,209),point(56,0),3,1)
+            pygame.draw.circle(self.canvas,(135,221,209),point(0,43),3,1)
+            pygame.draw.circle(self.canvas,(117,94,169),point(15,15),4,1)
+            pygame.draw.circle(self.canvas,(117,94,169),point(23,11),2)
 
     def mouse(self):
         x,y=pygame.mouse.get_pos()
@@ -248,7 +346,7 @@ class App:
             return
         self.buttons.clear()
         self.translucent_rect((0,0,WIDTH,HEIGHT),(0,0,0),165)
-        self.panel((365,320,550,194))
+        self.draw_frame((365,320,550,194))
         self.text('目前可以行動',397,342,29,GOLD)
         self.text('確定要直接前往出牌階段嗎？',397,390,22)
         self.menu_button('取消',(397,447,190,43),self.close_cards_confirmation)
@@ -258,7 +356,8 @@ class App:
     def command(self,action):
         g=self.game
         if self.online:
-            if not self.camera_moving():self.online.command(action)
+            if not self.camera_moving() and self.online.command(action) and action in CARD_ACTION_RECTS:
+                self._avatar_card_hold=(g.id,self.view_player(),g.turn) if action=='play' else None
             return
         if self.camera_moving():
             return
@@ -269,8 +368,11 @@ class App:
         actor,card_uid=g.active,self.selected
         viewer=self.view_player()
         previous_x=g.x
+        previous_turn=g.turn
         try:
             g.dispatch(Command(g.active,action,self.selected,g.revision))
+            if not self.tutorial and actor==viewer and action in CARD_ACTION_RECTS:
+                self._avatar_card_hold=(g.id,viewer,previous_turn) if action=='play' else None
             self.keep_hand_selection(viewer)
             if g.x != previous_x:
                 self.camera_from=self.camera_x
@@ -413,6 +515,21 @@ class App:
         try:self.tutorial=Tutorial(self)
         except (OSError,ValueError,KeyError) as error:self.notify('無法載入教學：'+str(error))
 
+    def start_opening(self,return_scene='menu',*,mark_seen=False):
+        from .opening import Opening
+        self.opening=Opening(return_scene,mark_seen)
+        self.set_scene('opening')
+
+    def finish_opening(self):
+        opening=self.opening
+        if opening is None:return
+        self.opening=None
+        if opening.mark_seen:
+            self.preferences['opening_seen']=True
+            try:self.save_preferences()
+            except OSError:self.notify('無法儲存開場播放紀錄。')
+        self.set_scene(opening.return_scene)
+
     def set_pve_difficulty(self,difficulty):
         if difficulty in ('beginner','medium'):self.pve_difficulty=difficulty
 
@@ -422,7 +539,7 @@ class App:
     def singleplayer(self):
         from .pve import DIFFICULTIES
         level=DIFFICULTIES[self.pve_difficulty]
-        self.text('單人模式',65,55,38,CYAN)
+        self.page_heading('單人模式',65,43,38)
         self.text('選擇難度',68,115,23,GOLD)
         for i,(key,label) in enumerate(DIFFICULTIES.items()):
             self.button(label if key!='expert' else '困難 · 尚未開放',(65+i*390,155,360,56),
@@ -436,14 +553,14 @@ class App:
                   '對手以簡單出牌為主，較少連續壓制。' if beginner else '對手會控制危險波型，壓縮出手機會。')]
         for role,title,opponent,description,strategy in options:
             x=65+role*590
-            self.panel((x,255,555,370))
+            self.draw_frame((x,255,555,370))
             self.text(title,x+25,280,29,CYAN if role==0 else CORAL)
             self.text(opponent,x+25,340,21,GOLD)
             self.wrap(description,x+25,390,505,21)
             self.wrap(strategy,x+25,450,505,18,MUTED)
             self.button('開始單人對戰',(x+25,540,505,55),lambda r=role:self.request_pve(r),accent=True)
         self.button('返回主選單',(65,740,240,48),lambda:self.set_scene('menu'))
-        setup='自訂牌組設定' if self.pve_use_custom_settings else '預設牌組設定'
+        setup='自訂牌組' if self.pve_use_custom_settings else '標準牌組'
         self.button(f'目前使用：{setup}',(895,740,305,48),self.toggle_pve_settings)
 
     def tutorial_intro(self):
@@ -485,8 +602,7 @@ class App:
         panel_height=round(HEIGHT*.50)
         panel_rect=pygame.Rect((WIDTH-panel_width)//2,round(HEIGHT*.39),
                                panel_width,panel_height)
-        pygame.draw.rect(self.canvas,(15,23,42),panel_rect,border_radius=6)
-        pygame.draw.rect(self.canvas,(51,65,85),panel_rect,2,border_radius=6)
+        self.draw_frame(panel_rect,(15,23,42))
 
         button_x=panel_rect.x+32
         button_width=panel_rect.width-64
@@ -507,7 +623,7 @@ class App:
                          lambda:self.set_scene('settings'))
 
         hint='操作：滑鼠選牌／按鈕，滾輪捲動手牌'
-        hint_image=self.assets.font(16).render(hint,True,(71,85,105))
+        hint_image=self.assets.font(16,bold=True).render(hint,True,MUTED)
         self.canvas.blit(hint_image,hint_image.get_rect(center=(WIDTH//2,round(HEIGHT*.945))))
 
     @staticmethod
@@ -732,19 +848,7 @@ class App:
         return pygame.transform.rotate(shape,angle)
 
     def menu_button(self,label,rect,fn,primary=False):
-        rect=pygame.Rect(rect)
-        hovered=rect.collidepoint(self.mouse())
-        if primary:
-            color=(38,135,135) if hovered else (30,107,107)
-            border=MENU_TEAL
-        else:
-            color=(40,53,72) if hovered else (30,41,59)
-            border=(51,65,85)
-        pygame.draw.rect(self.canvas,color,rect,border_radius=6)
-        pygame.draw.rect(self.canvas,border,rect,1,border_radius=6)
-        rendered=self.assets.font(24).render(label,True,TEXT)
-        self.canvas.blit(rendered,rendered.get_rect(center=rect.center))
-        self.buttons.append((rect,fn))
+        self.button(label,rect,fn,accent=primary)
 
     def draw_shared_night_background(self):
         dawn_progress=self._battle_progress() if self.scene=='battle' else 0.0
@@ -825,6 +929,7 @@ class App:
     def set_scene(self,scene):
         settings_scenes=('settings','setup')
         if self.scene in settings_scenes and scene not in settings_scenes:
+            self._settings_standard=None
             if self._settings_snapshot is not None:
                 saved=self._settings_snapshot
                 self.config=deepcopy(saved['config'])
@@ -836,6 +941,7 @@ class App:
                 self._settings_snapshot=None
         elif scene in settings_scenes and self.scene not in settings_scenes:
             self._settings_snapshot=self.settings_snapshot()
+            self._settings_standard=None
         if self.online and scene not in ('online','battle'):
             self.online.close();self.online=None;self.game=None
         if self.tutorial and scene=='menu':
@@ -846,6 +952,7 @@ class App:
         if scene in ('settings','setup'):self.settings_scroll=0
 
     def adjust(self,key,delta):
+        if self.scene in ('settings','setup') and self._settings_standard is not None:return
         minimum={'duration':3,'interval':.5,'period':1,'amplitude':1,
                  'hand_limit':1,'initial_hand':1,'preview':0,'slaps':1,
                  'snore_score':0,'snore_turn_score':0,'slap_base':1.0}[key]
@@ -853,6 +960,7 @@ class App:
         self.config[key]=int(value) if key=='snore_turn_score' else value
 
     def adjust_copies(self,key,delta):
+        if self.scene in ('settings','setup') and self._settings_standard is not None:return
         self.catalog[key]['copies']=max(0,min(99,self.catalog[key]['copies']+delta))
 
     def set_sfx_volume(self,volume):
@@ -884,15 +992,24 @@ class App:
         if self.scene in ('settings','setup'):self._settings_snapshot=self.settings_snapshot()
         self.notify('設定已儲存。')
 
+    def select_settings_deck(self,standard):
+        if not standard:
+            self._settings_standard=None
+        elif self._settings_standard is None:
+            from .pve import standard_match_settings
+            try:self._settings_standard=standard_match_settings(self.root)
+            except (OSError,ValueError,KeyError):self.notify('標準牌組讀取失敗。')
+
     def settings_card_rows(self):
+        catalog=self.catalog if self._settings_standard is None else self._settings_standard[1]
         rows=[]
-        for key,card in self.catalog.items():
-            lines=self.description_lines(card['description'],680,15)
+        for key,card in catalog.items():
+            lines=self.description_lines(card['description'],680,15,bold=True)
             rows.append((key,card,lines,max(44,len(lines)*22+16)))
         return rows
 
     def settings_height(self):
-        return 620+72+sum(row[3] for row in self.settings_card_rows())
+        return SETTINGS_CARDS_Y+72+sum(row[3] for row in self.settings_card_rows())
 
     def scroll_settings(self,delta):
         self.settings_scroll=max(0,min(max(0,self.settings_height()-SETTINGS_VIEW.height),self.settings_scroll+delta))
@@ -902,18 +1019,18 @@ class App:
         self.settings_scroll=round(maximum*max(0,min(1,(y-SETTINGS_VIEW.top)/SETTINGS_VIEW.height)))
 
     def settings(self):
-        self.text('設定',40,26,32,CYAN)
+        self.page_heading('設定',58,26,32)
         view=SETTINGS_VIEW;content_height=max(view.height,self.settings_height())
         self.scroll_settings(0)
         if self._settings_canvas is None or self._settings_canvas.get_height()!=content_height:
-            self._settings_canvas=pygame.Surface((WIDTH,content_height))
+            self._settings_canvas=pygame.Surface((WIDTH,content_height),pygame.SRCALPHA)
         screen_canvas=self.canvas;first_button=len(self.buttons)
         try:
-            self.canvas=self._settings_canvas;self.canvas.fill(BG)
+            self.canvas=self._settings_canvas;self.canvas.fill((0,0,0,0))
             self._settings_draw_offset=view.top-self.settings_scroll
             self.audio_settings(0)
-            self.rule_settings(290)
-            self.card_settings(620)
+            self.rule_settings(SETTINGS_RULES_Y)
+            self.card_settings(SETTINGS_CARDS_Y)
         finally:
             self.canvas=screen_canvas;self._settings_draw_offset=None
         content_buttons=self.buttons[first_button:];del self.buttons[first_button:]
@@ -929,10 +1046,10 @@ class App:
             self.panel((track.x,top,track.width,height),CYAN,5)
             self.buttons.append((track.inflate(12,0),lambda:self.seek_settings(self.mouse()[1])))
         self.button('返回',(40,770,140,46),lambda:self.set_scene('menu'))
-        self.button('儲存設定',(200,770,160,46),self.save_settings)
+        self.button('儲存設定',(200,770,160,46),self.save_settings,accent=True)
 
     def audio_settings(self,y=0):
-        self.panel((40,y,1175,270))
+        self.draw_frame((40,y,1175,270))
         self.volume_control('音效',self.preferences['sfx_volume'],self.set_sfx_volume,y)
         self.volume_control('背景音樂',self.preferences['music_volume'],self.set_music_volume,y+135)
 
@@ -948,7 +1065,11 @@ class App:
         self.buttons.append((pygame.Rect(bar.x,y+70,bar.width,42),lambda:set_volume((self.mouse()[0]-bar.x)/bar.width)))
 
     def rule_settings(self,y=155):
-        self.panel((40,y,1175,310))
+        editable=self._settings_standard is None
+        config=self.config if editable else self._settings_standard[0]
+        self.draw_frame((40,y,1175,310))
+        self.button('自訂牌組',(65,y-35,144,42),lambda:self.select_settings_deck(False),accent=editable)
+        self.button('標準牌組',(217,y-35,144,42),lambda:self.select_settings_deck(True),accent=not editable)
         self.text('基礎波型與對局',65,y+18,25,CYAN)
         fields=[('基礎週期','period',1),('落點間隔','interval',.5),
                 ('遊戲總長度','duration',1),('初始手牌','initial_hand',1),('手牌上限','hand_limit',1),
@@ -957,15 +1078,16 @@ class App:
             col=i%2;row=i//2
             x=65+col*590;yy=y+65+row*44
             self.text(label,x,yy+4,18)
-            self.text(f'{self.config[key]:g}',x+250,yy+4,18,GOLD)
-            self.button('-',(x+350,yy,42,32),lambda k=key,d=-step:self.adjust(k,d))
-            self.button('+',(x+400,yy,42,32),lambda k=key,d=step:self.adjust(k,d))
+            self.text(f'{config[key]:g}',x+250,yy+4,18,GOLD)
+            self.button('-',(x+350,yy,42,32),lambda k=key,d=-step:self.adjust(k,d),enabled=editable)
+            self.button('+',(x+400,yy,42,32),lambda k=key,d=step:self.adjust(k,d),enabled=editable)
 
     def card_settings(self,y=485):
+        editable=self._settings_standard is None
         rows=self.settings_card_rows()
-        self.panel((40,y,1175,72+sum(row[3] for row in rows)))
+        self.draw_frame((40,y,1175,72+sum(row[3] for row in rows)))
         self.text('卡牌組成',65,y+18,25,CYAN)
-        self.text(f'總張數 {sum(c["copies"] for c in self.catalog.values())}',1020,y+22,19,GOLD)
+        self.text(f'總張數 {sum(card["copies"] for _,card,_,_ in rows)}',1020,y+22,19,GOLD)
         yy=y+60
         for key,card,lines,height in rows:
             self.panel((60,yy,1135,height-3),(22,33,53),6)
@@ -974,21 +1096,25 @@ class App:
             self.text(card['name'],165,center-10,18)
             for i,line in enumerate(lines):self.text(line,330,yy+7+i*22,15,MUTED)
             self.text(str(card['copies']),1045,center-10,18,GOLD)
-            self.button('-',(1110,center-16,36,32),lambda k=key:self.adjust_copies(k,-1))
-            self.button('+',(1155,center-16,36,32),lambda k=key:self.adjust_copies(k,1))
+            self.button('-',(1110,center-16,36,32),lambda k=key:self.adjust_copies(k,-1),enabled=editable)
+            self.button('+',(1155,center-16,36,32),lambda k=key:self.adjust_copies(k,1),enabled=editable)
             yy+=height
 
     def achievements(self):
-        self.text('成就紀錄',50,40,34,CYAN)
-        self.text('僅限單人對戰解鎖。擊敗對手的成就須使用預設牌組設定。',50,86,18,MUTED)
+        self.page_heading('成就紀錄',65,40)
+        self.text('僅限單人對戰解鎖。擊敗對手的成就須使用標準牌組。',65,104,18,MUTED)
         progress=Achievements(self.root/'saves/achievements.json').unlocked
         for i,(key,(name,description)) in enumerate(DEFINITIONS.items()):
-            y=120+i*77
-            self.panel((50,y,1180,69))
-            self.text(('已解鎖  ' if key in progress else '未解鎖  ')+name,75,y+8,22,
-                      GOLD if key in progress else TEXT)
-            self.wrap(description,75,y+38,1110,18,MUTED)
-        self.button('返回',(50,765,150,48),lambda:self.set_scene('menu'))
+            x=65+(i%2)*590
+            y=151+(i//2)*141
+            earned=key in progress
+            self.draw_frame((x,y,555,122),(31,42,62) if earned else PANEL)
+            self.text(name,x+22,y+15,24,GOLD if earned else TEXT)
+            status='已解鎖' if earned else '未解鎖'
+            status_width=self.assets.font(17,bold=True).size(status)[0]
+            self.text(status,x+531-status_width,y+20,17,CYAN if earned else MUTED)
+            self.wrap(description,x+22,y+57,511,18,MUTED,max_lines=2)
+        self.button('返回',(65,765,150,48),lambda:self.set_scene('menu'))
 
     def selected_wave_preview(self):
         if self.online:return self.online.preview()
@@ -1030,39 +1156,6 @@ class App:
         if self.game.stat('blackout',viewer):
             return viewer
         return None
-
-    def _blur_dream_surface(self,source,factor,passes=3):
-        size=source.get_size()
-        reduced_size=(max(1,size[0]//factor),max(1,size[1]//factor))
-        blurred=source
-        for _ in range(passes):
-            blurred=pygame.transform.smoothscale(blurred,reduced_size)
-            blurred=pygame.transform.smoothscale(blurred,size)
-        return blurred
-
-    def _soften_dream_shape(self,base_surf):
-        size=base_surf.get_size()
-        softened=pygame.Surface(size,pygame.SRCALPHA)
-        layers=(
-            (self._blur_dream_surface(base_surf,14,3),.40),
-            (self._blur_dream_surface(base_surf,9,3),.52),
-        )
-        layers+=((self._blur_dream_surface(base_surf,7,3),.55),)
-        for layer,opacity in layers:
-            layer.fill((255,255,255,round(opacity*255)),
-                       special_flags=pygame.BLEND_RGBA_MULT)
-            softened.blit(layer,(0,0))
-        return softened
-
-    def _soften_dream_bubble(self,base_surf):
-        size=base_surf.get_size()
-        softened=pygame.Surface(size,pygame.SRCALPHA)
-        for factor,passes,opacity in ((12,2,.35),(6,2,.50),(3,1,.65)):
-            layer=self._blur_dream_surface(base_surf,factor,passes)
-            layer.fill((255,255,255,round(opacity*255)),
-                       special_flags=pygame.BLEND_RGBA_MULT)
-            softened.blit(layer,(0,0))
-        return softened
 
     def _make_dream_sheep(self,jumping):
         scale=1.65
@@ -1161,61 +1254,47 @@ class App:
         self.canvas.blit(frame,(frame_x,frame_y))
 
     def draw_unknown_cloud(self,u_rect):
-        ux,uy,uw,uh=u_rect
-        cloud_key=(uw,uh,135,'multilayer-mist-v2')
-        cloud_cache=self._unknown_cloud_cache
-        if cloud_cache is None or cloud_cache[0]!=cloud_key:
-            pad=135
-            surf_size=(uw+pad*2,uh+pad*2)
-            shape_surf=pygame.Surface(surf_size,pygame.SRCALPHA)
-            lobes=[
-                (.10,.62,.13,.24,105,305),
-                (.29,.36,.22,.33,30,198),
-                (.60,.30,.25,.36,-12,155),
-                (.86,.58,.17,.30,-75,82),
-                (.64,.76,.24,.21,200,345),
-                (.31,.76,.22,.20,195,330),
-            ]
-            for cx_ratio,cy_ratio,rx_ratio,ry_ratio,_,_ in lobes:
-                cx=pad+uw*cx_ratio
-                cy=pad+uh*cy_ratio
-                rx=uw*rx_ratio
-                ry=uh*ry_ratio
-                ellipse=pygame.Rect(round(cx-rx),round(cy-ry),
-                                    round(rx*2),round(ry*2))
-                pygame.draw.ellipse(shape_surf,(255,255,255,255),ellipse)
-            center_fill=pygame.Rect(round(pad+.12*uw),round(pad+.32*uh),
-                                    round(.74*uw),round(.46*uh))
-            pygame.draw.rect(shape_surf,(255,255,255,255),center_fill)
-            mask=pygame.mask.from_surface(shape_surf)
-            base_surf=mask.to_surface(setcolor=(241,245,249,255),
-                                      unsetcolor=(0,0,0,0))
-            cloud_cache=(cloud_key,pad,self._soften_dream_shape(base_surf))
-            self._unknown_cloud_cache=cloud_cache
-        _,pad,cloud_surf=cloud_cache
-        self.canvas.blit(cloud_surf,(ux-pad,uy-pad))
-        self._draw_dream_sheep(u_rect)
-        thought_bubbles=[
-            (round(WIDTH*.91-14),round(HEIGHT*.51-14),28),
-            (round(WIDTH*.975-10),round(HEIGHT*.56-10),20),
-            (round(WIDTH*.975-7),round(HEIGHT*.625-7),14),
-        ]
-        for bubble_x,bubble_y,diameter in thought_bubbles:
-            bubble_key=(diameter,'soft-bubble-v2')
-            bubble_cache=self._dream_bubble_cache.get(bubble_key)
-            if bubble_cache is None:
-                bubble_pad=100
-                bubble_size=diameter+bubble_pad*2
-                base_bubble=pygame.Surface((bubble_size,bubble_size),
-                                           pygame.SRCALPHA)
-                bubble_rect=pygame.Rect(bubble_pad,bubble_pad,
-                                        diameter,diameter)
-                pygame.draw.ellipse(base_bubble,(241,245,249,255),bubble_rect)
-                bubble_cache=(bubble_pad,
-                              self._soften_dream_bubble(base_bubble))
-                self._dream_bubble_cache[bubble_key]=bubble_cache
-            bubble_pad,bubble=bubble_cache
-            self.canvas.blit(bubble,(bubble_x-bubble_pad,bubble_y-bubble_pad))
+        u_rect=u_rect.move(0,-20)
+        key=u_rect.size
+        if self._angular_cloud_cache is None or self._angular_cloud_cache[0]!=key:
+            w,h=key
+            lower=self._make_angular_cloud(round(w*.53),round(h*.34),(197,205,220),8)
+            main=self._make_angular_cloud(w,h,(219,225,236),8)
+            upper=self._make_angular_cloud(round(w*.13),round(h*.13),(233,237,245),4,small=True)
+            self._angular_cloud_cache=(key,lower,main,upper)
+        _,lower,main,upper=self._angular_cloud_cache
+        x,y,w,h=u_rect
+        seconds=pygame.time.get_ticks()/1000
+        drift=round(5*math.sin(seconds*.82))
+        self.canvas.blit(lower,(round(x+w*.43+7*math.sin(seconds*.67+1.4)),round(y+h*.64)))
+        self.canvas.blit(main,(x+drift,y-14))
+        self.canvas.blit(upper,(round(x+w*.18+drift+3*math.sin(seconds*1.05-.8)),round(y+h*.08)))
+        self._draw_dream_sheep(u_rect.move(drift,4))
+
+    def _make_angular_cloud(self,w,h,color,depth,small=False):
+        w,h=max(1,w),max(1,h)
+        stamp=pygame.Surface((w+2,h),pygame.SRCALPHA)
+        if small:
+            ridge=((0,.58),(.09,.39),(.27,.39),(.36,.19),(.65,.19),(.73,.39),
+                   (.90,.39),(1,.61),(1,.81),(.91,1),(.09,1),(0,.81))
+            pygame.draw.polygon(stamp,(255,255,255),
+                                [(round(x*w),round(y*(h-1))) for x,y in ridge])
+        else:
+            for xf,yf,wf,hf,cut in ((.01,.39,.39,.51,.13),(.18,.20,.43,.69,.15),
+                                    (.40,.10,.47,.77,.17),(.66,.33,.35,.54,.12)):
+                l,t=round(w*xf),round(h*yf)
+                r,b=l+round(w*wf),t+round(h*hf)
+                c=min(round(h*cut),(r-l)//2,(b-t)//2)
+                pygame.draw.polygon(stamp,(255,255,255),
+                    [(l+c,t),(r-c,t),(r,t+c),(r,b-c),(r-c,b),(l+c,b),(l,b-c),(l,t+c)])
+        mask=pygame.mask.from_surface(stamp)
+        art=pygame.Surface((stamp.get_width()+depth,stamp.get_height()+depth+1),pygame.SRCALPHA)
+        for dx,dy,ink in ((depth,depth+1,(13,16,26)),(depth//2,depth//2+1,(104,114,130)),(0,0,color)):
+            art.blit(mask.to_surface(setcolor=(*ink,255),unsetcolor=(0,0,0,0)),(dx,dy))
+        outline=mask.outline()
+        if len(outline)>2:
+            pygame.draw.lines(art,(156,166,181),True,outline,2 if small else 3)
+        return art
 
     def draw_graph(self):
         g=self.game
@@ -1223,6 +1302,7 @@ class App:
         wave_blackout=self.blackout_scope() is not None
         rect=pygame.Rect(32,120,1216,304)
         inner=pygame.Rect(rect.left+18,rect.top+48,rect.width-36,rect.height-72)
+        self.translucent_rect(rect.move(5,8),(8,10,23),150,14)
         moon_x,moon_y=self._battle_moon_position(inner)
         self.canvas.blit(self.battle_moon_image,
                          self.battle_moon_image.get_rect(center=(moon_x,moon_y)))
@@ -1289,13 +1369,13 @@ class App:
                 if last and px-last[0]<=4:
                     pygame.draw.line(
                         self.canvas,CYAN if x>self.camera_x else (116,149,185),
-                        last[:2],(px,py),2)
+                        last[:2],(px,py),3)
                 last=(px,py,x)
             last=None
             for index,(px,x,y) in enumerate(preview_samples):
                 py=cy-y*scale
                 if last and px-last[0]<=4 and index%5<3:
-                    pygame.draw.line(self.canvas,PREVIEW,last,(px,py),3)
+                    pygame.draw.line(self.canvas,PREVIEW,last,(px,py),4)
                 last=(px,py)
             for point in g.points:
                 px=inner.left+(point['x']-left_x)*pps
@@ -1307,7 +1387,7 @@ class App:
                         position,5)
             pygame.draw.circle(self.canvas,GOLD,marker_position,8)
             label=f'{marker_y:+.1f}'
-            font=self.assets.font(17)
+            font=self.assets.font(17,bold=True)
             label_width,label_height=font.size(label)
             label_x=max(inner.left+8,anchor-14-label_width)
             label_y=max(
@@ -1318,22 +1398,13 @@ class App:
             if self.tutorial:
                 self.tutorial.draw_graph_hint(
                     inner,left_x,pps,scale,cy,preview)
-            pygame.draw.line(
-                self.canvas,GOLD,(anchor,inner.top),(anchor,inner.bottom),1)
+                pygame.draw.line(
+                    self.canvas,GOLD,(anchor,inner.top),(anchor,inner.bottom),1)
             end_px=inner.left+(g.stat('duration')-left_x)*pps
             if inner.left<=end_px<=inner.right:
                 pygame.draw.line(
                     self.canvas,CORAL,(end_px,inner.top),(end_px,inner.bottom),2)
                 self.text('終點',min(end_px+5,inner.right-50),inner.top+4,16,CORAL)
-            if preview is not None:
-                pygame.draw.line(self.canvas,CYAN,(150,134),(177,134),2)
-                self.text('目前波形',185,125,15,CYAN)
-                pygame.draw.line(self.canvas,PREVIEW,(282,134),(294,134),3)
-                pygame.draw.line(self.canvas,PREVIEW,(301,134),(313,134),3)
-                card=next(
-                    c for c in g.players[viewer].hand if c.uid==self.selected)
-                self.text('選牌預覽：'+g.catalog[card.definition]['name'],
-                          322,125,15,PREVIEW)
         if show_cloud and hidden_start<inner.right:
             unknown_rect=pygame.Rect(hidden_start,inner.top,
                                      inner.right-hidden_start,inner.height)
@@ -1346,51 +1417,86 @@ class App:
             boundaries.update(e.end for e in effects if e.end is not None)
         return boundaries
 
-    def draw_character(self,x,y,sleeping,awake=False):
-        name='snorer' if sleeping else 'slapper'
-        if name in self.assets.images:
-            image=pygame.transform.smoothscale(self.assets.images[name],(140,170))
-            self.canvas.blit(image,(x-70,y-85)); return
-        bob=math.sin(pygame.time.get_ticks()/650)*4
-        y+=bob
-        color=CYAN if sleeping else CORAL
-        pygame.draw.ellipse(self.canvas,(37,50,73),(x-65,y+30,130,30))
-        pygame.draw.rect(self.canvas,color,(x-35,y-12,70,60),border_radius=20)
-        pygame.draw.circle(self.canvas,(241,214,188),(x,y-40),35)
-        for dx in (-13,13):
-            if awake:
-                pygame.draw.circle(self.canvas,(0,0,0),(x+dx,y-44),4)
-            else:
-                pygame.draw.line(self.canvas,BG,(x+dx-5,y-44),(x+dx+5,y-44),3)
-        pygame.draw.circle(self.canvas,BG,(x,y-24),5 if sleeping else 3)
-        if not sleeping and pygame.time.get_ticks()<self.flash_until:
-            self.text('啪！',x-43,y-116,24,color)
-
     def battle(self):
         g=self.game
         self._hand_card_rects={}
+        timing=f'x = {g.x:g} / {g.stat("duration"):g}    間隔 {g.stat("interval",g.active):g}'
+        deck=f'牌堆 {len(g.draw_pile)}  棄牌 {len(g.discard)}'
+        timing_x=56
+        font=self.assets.font(19,bold=True)
+        deck_x=max(325,timing_x+font.size(timing)[0]+28)
+        edge=deck_x+font.size(deck)[0]+19
+        tab=[(43,421),(edge+11,421),(edge,432),(edge,452),
+             (edge-9,461),(52,461),(43,452)]
+        pygame.draw.polygon(self.canvas,(32,25,56),[(x+3,y+4) for x,y in tab])
+        pygame.draw.polygon(self.canvas,(22,34,57),tab)
+        pygame.draw.lines(self.canvas,(75,95,126),False,tab[1:]+tab[:1],2)
         self.draw_graph()
+        self.draw_frame(pygame.Rect(28,11,410,105),(22,35,58))
+        self.draw_hand_corners(pygame.Rect(235,531,975,295))
+        viewer=self.view_player()
+        if self.tutorial and not self.tutorial.current.get('show_opponent'):
+            viewer=self.tutorial.role
+        my_turn=viewer==g.active
+        arriving=my_turn and self.camera_moving()
+        expression='sleep'
+        if my_turn and not arriving:
+            expression='snorer_idle' if viewer==0 else 'idle'
+            if g.phase=='cards':
+                expression='cards'
+                if (not self.camera_moving()
+                        and (not self.online or self.online.my_turn())
+                        and (not self.tutorial or self.tutorial.button_enabled('出牌並補滿'))
+                        and (not self.lab_mode or self.lab_mode.kind!='replay')
+                        and pygame.Rect(CARD_ACTION_RECTS['play']).collidepoint(self.mouse())):
+                    expression='mischief'
+        elif self.blackout_scope() is None:
+            opponent_y=g.y
+            if arriving:
+                previous=g.points[-2] if len(g.points)>=2 else None
+                opponent_y=previous['y'] if previous and previous['player']!=viewer else 0
+            reaction_height=opponent_y if viewer==0 else abs(opponent_y)
+            if reaction_height>g.config['amplitude']:
+                expression='surprised'
+        if my_turn and not arriving and viewer==0 and g.phase=='action':
+            turn_events=takewhile(lambda event:event['turn']==g.turn,reversed(g.events))
+            if any(event['type']=='snore_scored' for event in turn_events):
+                expression='score'
+        avatar_role=viewer
+        hold=self._avatar_card_hold
+        if hold:
+            game_id,actor,played_turn=hold
+            awaiting_host=self.online and self.online.pending and g.turn==played_turn
+            moving_to_opponent=g.turn==played_turn+1 and self.camera_moving()
+            if game_id==g.id and (awaiting_host or moving_to_opponent):
+                avatar_role,expression=actor,'mischief'
+            else:
+                self._avatar_card_hold=None
+        if not self.tutorial:
+            self.draw_player_avatar(avatar_role,expression)
         color=CYAN if g.active==0 else CORAL
-        self.text(f'{ROLES[g.active]} 的回合',40,22,29,color)
-        self.text(f'第 {g.turn} 回合  /  {PHASES[g.phase]}',40,68,18,MUTED)
-        self.text(f'巴掌 {g.players[1].score}  :  {self.displayed_snore_score()} 打呼',420,26,26)
-        self.text(f'巴掌 {g.slaps_left} 次',790,30,21,CORAL)
+        self.battle_status_text(f'{ROLES[g.active]} 的回合',22,29,color)
+        self.battle_status_text(f'第 {g.turn} 回合  /  {PHASES[g.phase]}',64,18,MUTED)
+        self.draw_battle_score()
         self.button('主選單',(1130,25,110,42),lambda:self.set_scene('menu'))
         if self.online:self.online.banner()
         if self.lab_mode: self.lab_mode.banner()
-        self.text(f'x = {g.x:g} / {g.stat("duration"):g}    間隔 {g.stat("interval",g.active):g}',
-                  46,432,19,GOLD)
-        self.text(f'牌堆 {len(g.draw_pile)}  棄牌 {len(g.discard)}  有效效果 {len(g.effects)}',820,434,17,MUTED)
+        self.text(timing,timing_x,432,19,GOLD)
+        self.text(deck,deck_x,432,19,GOLD)
+        if viewer==1:
+            badge=self.slap_badge_rect()
+            if self.lab_mode and self.lab_mode.kind=='replay':
+                badge.right=1235
+            face=self.draw_arcade_button(badge,(45,35,53),(202,123,118),(43,27,62),False)
+            label=self.assets.font(21,bold=True).render(f'巴掌剩餘 {g.slaps_left} 次',True,CORAL)
+            self.canvas.blit(label,label.get_rect(center=face.center))
         if self.online and not self.online.my_turn():
             self.online.controls()
         elif self.lab_mode and self.lab_mode.kind=='replay':
             self.lab_mode.controls()
-        elif self.lab_mode and self.lab_mode.is_bot_turn():
-            self.text('電腦操作中…' if self.lab_mode.kind=='pve' else 'AI 操作中…',48,480,21,CYAN)
-        elif self.tutorial and self.tutorial.hidden_opponent():
-            self.text('對手回合，先等一下……',48,480,21,CYAN)
-        elif self.camera_moving():
-            self.text(f'鏡頭移動中 → {ROLES[g.active]} 行動階段',48,480,21,CYAN)
+        elif (self.camera_moving() or (self.lab_mode and self.lab_mode.is_bot_turn())
+              or (self.tutorial and self.tutorial.hidden_opponent())):
+            self.draw_opponent_waiting()
         elif g.phase=='landing':
             self.text('從上一個位置前進，再取得波形上的落點。',48,480,20)
             self.button('落點',(1010,472,225,50),lambda:self.command('land'),accent=True)
@@ -1405,13 +1511,11 @@ class App:
                 self.button('打巴掌！',(45,475,225,46),lambda:self.command('slap'),g.eligible(),True)
             self.button('前往出牌階段',(1010,475,225,46),self.request_cards_phase,accent=True)
         elif g.phase=='cards':
-            guided_role=bool(self.tutorial and self.tutorial.uses_story_template)
-            self.text('選一張手牌，再按「出牌並補滿」。' if guided_role else '選一張手牌，再出牌或換牌；也可以略過。',45,482,19)
             selected=next((c for c in g.players[g.active].hand if c.uid==self.selected),None)
             can_play=selected is not None and not g.card_locked(g.active,selected.uid)
-            self.button('出牌並補滿',(650,475,180,46),lambda:self.command('play'),can_play,True)
-            self.button('棄 1 抽 2',(840,475,180,46),lambda:self.command('discard'),can_play)
-            self.button('略過出牌',(1030,475,200,46),lambda:self.command('skip'))
+            self.button('出牌並補滿',CARD_ACTION_RECTS['play'],lambda:self.command('play'),can_play,True)
+            self.button('棄 1 抽 2',CARD_ACTION_RECTS['discard'],lambda:self.command('discard'),can_play)
+            self.button('略過出牌',CARD_ACTION_RECTS['skip'],lambda:self.command('skip'))
         elif g.phase=='handoff':
             self.text(f'交給 {ROLES[g.active]} 操作；不遮手牌。',45,482,20,color)
             self.button('開始此回合',(1010,475,225,46),lambda:self.command('next'),accent=True)
@@ -1423,15 +1527,12 @@ class App:
         hidden_tutorial=bool(self.tutorial and self.tutorial.hidden_opponent())
         if hidden_tutorial:
             self._card_visual_hover=None
-            self.text('對手正在行動……稍後就輪到你了。',205,570,23,MUTED)
         elif self.lab_mode and self.lab_mode.kind in ('bot','pve') and self.lab_mode.is_bot_turn():
             self._card_visual_hover=None
-            self.text('電腦的手牌不公開',205,540,19,MUTED)
+            self.text('電腦的手牌不公開',295,540,19,MUTED)
         else:
             self.draw_hand()
         if not hidden_tutorial:self.draw_details()
-        self.draw_character(105,660,False,awake=g.active==1 and g.phase!='ended')
-        self.draw_character(1175,660,True,awake=g.active==0 and g.phase!='ended')
         if self.lab_mode and self.lab_mode.kind=='pve':
             computer=1-self.lab_mode.human_role
             if g.stat('blackout',computer):
@@ -1439,8 +1540,116 @@ class App:
                 hint='摸黑中...'
                 hint_width=self.assets.font(14).size(hint)[0]
                 self.text(hint,avatar_x-hint_width//2,542,14,(142,213,181))
-        self.text('打巴掌者',53,738,18,CORAL)
-        self.text('打呼者',1133,738,18,CYAN)
+
+    def draw_opponent_waiting(self):
+        self.text('對手思考中...',48,480,21,CYAN)
+
+    def draw_battle_score(self):
+        score=f'巴掌 {self.game.players[1].score}  :  {self.displayed_snore_score()} 打呼'
+        size=36
+        while size>18 and self.assets.font(size,bold=True).size(score)[0]>280:
+            size-=1
+        width=self.assets.font(size,bold=True).size(score)[0]
+        self.text(score,(WIDTH-width)//2,30,size,(255,240,169),bold=True)
+
+    @staticmethod
+    def slap_badge_rect():
+        return pygame.Rect(365,475,186,46)
+
+    def draw_player_avatar(self,role,expression='idle',*,center=None):
+        cx,cy=center if center is not None else (116,732)
+        depth=(8,9,17)
+        now=pygame.time.get_ticks()
+        game_id=self.game.id if self.game is not None else None
+        state=self._avatar_expression_state
+        if center is not None:
+            state=(game_id,expression,expression,now-340)
+        elif state is None or state[0]!=game_id:
+            state=(game_id,expression,expression,now-340)
+            self._avatar_sway_start=now+random.randint(800,1400)
+        elif state[1]!=expression:
+            state=(game_id,expression,state[1],now)
+        if center is None:
+            self._avatar_expression_state=state
+        elapsed=now-state[3]
+        face=self.player_avatar_expression(state[2] if elapsed<140 else expression)
+        stretch=0
+        drop=0
+        if elapsed<140:
+            progress=elapsed/140
+            stretch=-.15*math.sin(math.pi*progress)
+            face=face.copy()
+            face.set_alpha(round(255*(1-progress)))
+            drop=round(30*progress**2)
+        elif elapsed<340:
+            progress=(elapsed-140)/200
+            stretch=.23*math.sin(2*math.pi*progress)*(1-progress)**.6
+            scale=.55+.45*progress+.39*math.sin(math.pi*progress)
+            face=pygame.transform.smoothscale(face,(max(1,round(face.get_width()*scale)),
+                                                   max(1,round(face.get_height()*scale))))
+            face.set_alpha(round(255*min(1,.3+4*progress)))
+
+        if role==1:
+            bottom=cy+26
+            half_width=round(37*(1-stretch*.55))
+            body=[(cx,bottom-round(59*(1+stretch))),
+                  (cx+half_width,bottom),(cx-half_width,bottom)]
+            pygame.draw.polygon(self.canvas,depth,[(x+8,y+10) for x,y in body])
+            pygame.draw.polygon(self.canvas,(144,72,85),[(x+4,y+6) for x,y in body])
+            pygame.draw.polygon(self.canvas,(252,144,85),body)
+            pygame.draw.lines(self.canvas,(255,185,158),True,body,2)
+        else:
+            body=pygame.Rect(0,0,round(62*(1-stretch*.55)),round(62*(1+stretch)))
+            body.midbottom=(cx,cy+31)
+            if not stretch:
+                pygame.draw.circle(self.canvas,depth,(cx+8,cy+10),31)
+                pygame.draw.circle(self.canvas,(36,108,111),(cx+4,cy+6),31)
+                pygame.draw.circle(self.canvas,(72,216,170),(cx,cy),31)
+                pygame.draw.circle(self.canvas,(151,240,205),(cx,cy),31,2)
+            else:
+                pygame.draw.ellipse(self.canvas,depth,body.move(8,10))
+                pygame.draw.ellipse(self.canvas,(36,108,111),body.move(4,6))
+                pygame.draw.ellipse(self.canvas,(72,216,170),body)
+                pygame.draw.ellipse(self.canvas,(151,240,205),body,2)
+
+        layer=pygame.Surface((126,70),pygame.SRCALPHA)
+        bubble=[(1,7),(9,1),(113,1),(119,7),(119,42),(113,48),
+                (70,48),(61,59),(52,48),(9,48),(1,42)]
+        for dx,dy,color in ((6,10,depth),(4,6,(164,125,106)),(0,0,(255,226,195))):
+            pygame.draw.polygon(layer,color,[(x+dx,y+dy) for x,y in bubble])
+        pygame.draw.lines(layer,(255,243,222),True,bubble,2)
+        layer.set_clip(pygame.Rect(3,3,114,44))
+        layer.blit(face,face.get_rect(center=(61,24+drop)))
+        layer.set_clip(None)
+        layer_rect=layer.get_rect(topleft=(cx-61,cy-114+round(3*math.sin(now/470))))
+        sway=(now-self._avatar_sway_start)/830 if center is None else 0
+        if sway>=1:
+            self._avatar_sway_start=now+random.randint(6400,7800)
+        if 0<sway<1:
+            angle=8*math.sin(math.tau*sway)*math.sin(math.pi*sway)
+            pivot=pygame.Vector2(cx,cy)
+            center=pivot+(pygame.Vector2(layer_rect.center)-pivot).rotate(-angle)
+            layer=pygame.transform.rotate(layer,angle)
+            layer_rect=layer.get_rect(center=center)
+        self.canvas.blit(layer,layer_rect)
+
+    def player_avatar_expression(self,expression):
+        face=self.assets.images.get(f'avatar_{expression}')
+        if face is None:
+            fallback={'idle':'(´_ゝ`)','snorer_idle':'( º﹃º )',
+                      'sleep':'(ᴗ˳ᴗ)','score':'(ﾟ3ﾟ)～♪','surprised':'Σ(°Д°;',
+                      'cards':'( ｰ̀εｰ́ )','mischief':'(｀▽´)'}
+            face=self.assets.font(21,bold=True).render(fallback[expression],True,(49,32,43))
+            if expression in ('surprised','cards'):
+                face=pygame.transform.flip(face,True,False)
+        return face
+
+    def card_details_rect(self):
+        return pygame.Rect(970,540,225,275)
+
+    @staticmethod
+    def hand_viewport():
+        return pygame.Rect(295,566,610,195)
 
     def draw_hand(self):
         g=self.game
@@ -1450,14 +1659,16 @@ class App:
             self.hand_offset=self._hand_offsets.get(viewer,0)
         self._hand_viewer=viewer
         hand=g.players[viewer].hand
-        self.text(f'{ROLES[viewer]} 手牌 {len(hand)} / 上限 {g.stat("hand_limit",viewer)}',205,540,19)
-        self.text('滾輪／左右箭頭捲動',615,542,15,MUTED)
+        bold=True
+        viewport=self.hand_viewport()
+        self.text(f'{ROLES[viewer]} 手牌 {len(hand)} / 上限 {g.stat("hand_limit",viewer)}',
+                  viewport.left,540,19,bold=bold)
+        self.text('滾輪／左右箭頭捲動',viewport.left+410,542,15,MUTED,bold=bold)
         self.hand_offset=min(self.hand_offset,max(0,len(hand)-4))
-        self.button('‹',(165,625,30,56),lambda:self.scroll_hand(-1),self.hand_offset>0)
-        self.button('›',(830,625,30,56),lambda:self.scroll_hand(1),self.hand_offset+4<len(hand))
+        self.button('‹',(viewport.left-40,625,30,56),lambda:self.scroll_hand(-1),self.hand_offset>0)
+        self.button('›',(viewport.right+15,625,30,56),lambda:self.scroll_hand(1),self.hand_offset+4<len(hand))
         # 四張完整手牌；前後仍有牌時，在左右邊界各露出局部。
         selected_lift=10
-        viewport=pygame.Rect(205,576-selected_lift,610,185+selected_lift)
         previous_clip=self.canvas.get_clip()
         mouse=self.mouse()
         hovered_card=None
@@ -1470,7 +1681,7 @@ class App:
                 i=index-self.hand_offset
                 definition=g.catalog[card.definition]
                 selected=card.uid==self.selected
-                rect=pygame.Rect(249+i*134,576-(selected_lift if selected else 0),120,185)
+                rect=pygame.Rect(viewport.left+44+i*134,576-(selected_lift if selected else 0),120,185)
                 hit_rect=rect.clip(viewport)
                 self.panel(rect,(43,62,82) if selected else PANEL)
                 accent=CATEGORIES[definition['category']]
@@ -1479,9 +1690,9 @@ class App:
                 border=GOLD if upcoming else accent if selected else LINE
                 pygame.draw.rect(self.canvas,border,rect,3 if upcoming else 2,border_radius=14)
                 size=22
-                while size>15 and self.assets.font(size).size(definition['name'])[0]>100:
+                while size>15 and self.assets.font(size,bold=bold).size(definition['name'])[0]>100:
                     size-=1
-                title=self.assets.font(size).render(definition['name'],True,TEXT)
+                title=self.assets.font(size,bold=bold).render(definition['name'],True,TEXT)
                 if has_card_visual(card.definition):
                     hover_elapsed=None
                     if hit_rect.collidepoint(mouse):
@@ -1541,13 +1752,12 @@ class App:
         player=g.players[self.view_player()]
         card=next((c for c in player.hand if c.uid==self.selected),None)
         if card and not g.card_locked(self.view_player(),card.uid):
-            definition=g.catalog[card.definition]
-            return definition,definition['category']+'牌 · 手牌'
+            return g.catalog[card.definition]
         return None
 
-    def description_lines(self,text,width=193,size=17):
+    def description_lines(self,text,width=193,size=19,*,bold=False):
         lines=[]; line=''
-        font=self.assets.font(size)
+        font=self.assets.font(size,bold=bold)
         for char in text:
             if char=='\n' or font.size(line+char)[0]>width:
                 lines.append(line); line='' if char=='\n' else char
@@ -1556,21 +1766,34 @@ class App:
         return lines
 
     def draw_details(self):
-        self.panel((880,540,225,275))
-        self.text('卡牌說明',896,552,18,MUTED)
-        details=self.selected_details()
-        if details is None:
-            self.wrap('點選手牌，查看完整效果。',896,604,193,19,MUTED)
-            return
-        definition,status=details
-        self.text(definition['name'],896,584,22,CATEGORIES[definition['category']])
-        self.wrap(status,896,622,193,14,MUTED,line_height=18,max_lines=2)
-        lines=self.description_lines(definition['description'])
-        self.detail_scroll=max(0,min(self.detail_scroll,max(0,len(lines)-6)))
-        for i,line in enumerate(lines[self.detail_scroll:self.detail_scroll+6]):
-            self.text(line,896,662+i*23,17)
-        if len(lines)>6:
-            self.text(f'滾輪閱讀 {self.detail_scroll+1}/{len(lines)-5}',896,798,12,MUTED)
+        panel=self.card_details_rect()
+        self.panel(panel)
+        heading='卡牌說明'
+        heading_size=20
+        bold=True
+        heading_width,heading_height=self.assets.font(heading_size,bold=bold).size(heading)
+        heading_y=panel.top+12
+        self.text(heading,panel.centerx-heading_width//2,heading_y,heading_size,MUTED,bold=bold)
+        rows=[]
+        definition=self.selected_details()
+        if definition is None:
+            lines=self.description_lines('點選手牌，查看完整效果。',size=21,bold=bold)
+            rows.extend((line,21,MUTED) for line in lines)
+        else:
+            rows.append((definition['name'],24,CATEGORIES[definition['category']]))
+            lines=self.description_lines(definition['description'],bold=bold)
+            self.detail_scroll=max(0,min(self.detail_scroll,max(0,len(lines)-6)))
+            rows.extend((line,19,TEXT) for line in lines[self.detail_scroll:self.detail_scroll+6])
+            if len(lines)>6:
+                rows.append((f'滾輪閱讀 {self.detail_scroll+1}/{len(lines)-5}',14,MUTED))
+        sizes=[self.assets.font(size,bold=bold).size(text) for text,size,_ in rows]
+        gap=5
+        block_height=sum(h for _,h in sizes)+gap*(len(rows)-1)
+        body_top=heading_y+heading_height+8
+        y=body_top+(panel.bottom-12-body_top-block_height)//2
+        for (text,size,color),(width,height) in zip(rows,sizes):
+            self.text(text,panel.centerx-width//2,y,size,color,bold=bold)
+            y+=height+gap
 
     def draw_blackout_overlay(self):
         if self.blackout_scope() is None:
@@ -1635,7 +1858,7 @@ class App:
         self.buttons=[]
         shade=pygame.Surface((WIDTH,HEIGHT),pygame.SRCALPHA)
         shade.fill((0,0,0,190)); self.canvas.blit(shade,(0,0))
-        self.panel((70,60,1140,725))
+        self.draw_frame((70,60,1140,725))
         self.text('事件紀錄 / DEBUG',100,83,28,CYAN)
         self.text(f'對局 {self.game.id[:12]}  seed {self.game.seed}  revision {self.game.revision}',100,129,17,MUTED)
         recent=[e for e in self.game.events if e['type'] in EVENT_NAMES][-19:]
@@ -1664,7 +1887,8 @@ class App:
         self.canvas.fill(BG)
         self.draw_shared_night_background()
         {'menu':self.menu,'setup':self.settings,'settings':self.settings,
-         'achievements':self.achievements,'battle':self.battle,'lab':self.lab_menu.draw,'tutorial':self.tutorial_intro,'singleplayer':self.singleplayer,'online':lambda:self.online.draw()}[self.scene]()
+         'achievements':self.achievements,'battle':self.battle,'lab':self.lab_menu.draw,'tutorial':self.tutorial_intro,'singleplayer':self.singleplayer,'online':lambda:self.online.draw(),
+         'opening':lambda:self.opening.draw(self)}[self.scene]()
         if self.scene=='battle': self.draw_blackout_overlay()
         if self.scene=='battle' and self.tutorial:self.tutorial.draw_overlay()
         if self.scene=='battle' and self.online:self.online.draw_turn_notice()
@@ -1674,8 +1898,13 @@ class App:
         self.draw_cards_confirmation()
         ending_active=self.draw_match_ending()
         if not ending_active and self.message and pygame.time.get_ticks()<self.message_until:
-            self.panel((300,7,680,46),(66,65,46),9)
-            self.text(self.message[:40],318,18,18,GOLD)
+            self.draw_frame((300,7,680,46))
+            font=self.assets.font(18,bold=True)
+            notice=self.message
+            if font.size(notice)[0]>644:
+                while font.size(notice+'…')[0]>644:notice=notice[:-1]
+                notice+='…'
+            self.text(notice,318,18,18,GOLD)
         sw,sh=self.screen.get_size()
         ratio=min(sw/WIDTH,sh/HEIGHT)
         size=(max(1,int(WIDTH*ratio)),max(1,int(HEIGHT*ratio)))
@@ -1719,14 +1948,15 @@ class App:
                 return
             if event.key==pygame.K_F3 and self.scene=='battle' and self.tutorial is None: self.toggle_log()
             elif event.key==pygame.K_ESCAPE:
-                if self.tutorial:self.tutorial.back()
+                if self.scene=='opening':self.finish_opening()
+                elif self.tutorial:self.tutorial.back()
                 elif self.log_open: self.log_open=False
                 else: self.set_scene('menu')
             elif event.key in (pygame.K_LEFT,pygame.K_RIGHT) and self.scene=='battle':
                 self.scroll_hand(-1 if event.key==pygame.K_LEFT else 1)
         elif event.type==pygame.MOUSEWHEEL and not self.log_open:
             if self.scene=='battle':
-                if pygame.Rect(880,540,225,275).collidepoint(self.mouse()):
+                if self.card_details_rect().collidepoint(self.mouse()):
                     self.detail_scroll=max(0,self.detail_scroll-event.y)
                 else: self.scroll_hand(-event.y)
             elif self.scene=='lab': self.lab_menu.scroll(-event.y)

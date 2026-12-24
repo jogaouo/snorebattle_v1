@@ -2,7 +2,7 @@
 
 `lessons.json` 是劇本，`snorebattle/tutorial.py` 是共用執行器。所有得分、出牌、補牌、換人和效果仍走正式Game／Command；畫面沿用App.battle，不另做遊戲UI。
 
-目前6關：snorer、slapper、cards_wave、cards_advantage、cards_time、cards_special。角色關完成返回教學首頁；卡牌關完成返回卡牌清單。每關完成後保存本機標記，可重玩，中途返回不算完成。開場故事動畫尚未加入。
+目前 6 關。角色教學完成後返回教學首頁，卡牌關返回卡牌清單。每關完成後保存本機標記，可重玩。教學首頁也可重看開頭動畫。
 
 ## 每關資料
 
@@ -41,7 +41,7 @@
 
 body與hint可使用{height}、{slap_points}、{hand_limit}、{preview}、{interval}、{duration}取得當前示範數值。插入info不需改控制器；改出牌或抽牌順序後需重新跑所有劇本測試。
 
-卡牌的規則與素材讀自正式專案，僅副本張數與手牌被固定；更改cards.json效果可能改變解題結果，請一併檢查劇本。測試會實際完成六關，驗證測驗、進度、圖卡與正式存檔隔離。
+卡牌的規則與素材讀自正式專案。更改 `cards.json` 效果可能改變解題結果，請一併檢查劇本。測試會實際完成所有關卡，驗證測驗、進度、圖卡與正式存檔隔離。
 
 ## 聚焦與鏡頭特寫
 

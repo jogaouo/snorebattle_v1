@@ -86,6 +86,7 @@ class Online:
         g=self.app.game
         self.pending=self.client.send(dict(type='command',action=action,card_uid=self.app.selected,revision=g.revision))
         if not self.pending: self.app.notify('連線忙碌，請稍後再試。')
+        return self.pending
 
     def preview(self):
         if self.role is None: return None
@@ -139,11 +140,10 @@ class Online:
     def field(self,name,label,rect):
         a=self.app; rect=pygame.Rect(rect)
         a.text(label,rect.x,rect.y-32,21)
-        a.panel(rect,PANEL)
-        pygame.draw.rect(a.canvas,CYAN if self.focus==name else MUTED,rect,2,border_radius=8)
+        a.draw_arcade_button(rect,PANEL,CYAN if self.focus==name else MUTED,(42,32,65),False)
         value=getattr(self,name)
         if self.focus==name and self.select_all:
-            width=a.assets.font(23).size(value)[0]
+            width=a.assets.font(23,bold=True).size(value)[0]
             a.panel((rect.x+10,rect.y+9,width+8,36),(48,100,108),3)
         a.text(value+('|' if self.focus==name and pygame.time.get_ticks()%1000<500 else ''),rect.x+14,rect.y+13,23)
         a.buttons.append((rect,lambda n=name:self._focus(n)))
@@ -180,7 +180,7 @@ class Online:
 
     def draw(self):
         a=self.app
-        a.text('連線對戰',65,55,38,CYAN)
+        a.page_heading('連線對戰',65,43,38)
         if self.page=='home':
             a.button('建立房間',(65,130,270,52),lambda:self._set('page','host'),accent=True)
             a.button('手動加入',(355,130,270,52),lambda:self._set('page','join'))
@@ -191,7 +191,7 @@ class Online:
             self.room_offset=max(0,min(self.room_offset,last_page))
             for i,room in enumerate(rooms[self.room_offset:self.room_offset+4]):
                 rect=pygame.Rect(65,270+i*80,1150,68)
-                a.panel(rect,PANEL)
+                a.draw_frame(rect,PANEL)
                 a.text(room['name'][:30],rect.x+20,rect.y+9,24,CYAN if room['compatible'] else MUTED)
                 label='點選加入 · 你將擔任'+ROLES[1-room['host_role']] if room['compatible'] else '版本不同，無法加入'
                 a.text(label,rect.x+20,rect.y+41,17,GOLD)
@@ -232,7 +232,7 @@ class Online:
         a=self.app
         text=f'你是{ROLES[self.role]} · '+('等待主機確認……' if self.pending else self.status)
         color=CYAN if self.role==0 else (255,146,124)
-        a.text(text,420,75,17,color if self.connected else GOLD)
+        a.battle_status_text(text,90,14,color if self.connected else GOLD)
 
     def draw_turn_notice(self):
         notice=self.turn_notice
@@ -250,4 +250,4 @@ class Online:
             result='平手' if p==q else ROLES[0 if p>q else 1]+' 獲勝'
             a.text('對局結束：'+result,48,480,27,GOLD)
             a.button('返回連線大廳',(1010,475,225,46),self.home,accent=True)
-        else: a.text('等待對方行動……' if not self.pending else '等待主機確認……',48,480,22,CYAN)
+        else: a.draw_opponent_waiting()

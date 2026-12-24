@@ -55,14 +55,14 @@ class BotMode(ComputerController):
         game=Game(app.config,app.catalog,seed=random.SystemRandom().randrange(2**32))
         super().__init__(app,human_role,Policy(self.profile,stable_seed(game.seed,self.profile['role'])),self.observe)
         self.recorder=Recorder(game,dict(mode='human_vs_bot',human_role=human_role,profile=self.profile))
-        self.saved=False;self.next_action=0;self.message=''
+        self.saved=False
         install_game(app,game)
     def after_command(self,player,action,uid):
         self.recorder.append(self.app.game,Command(player,action,uid))
         self.recorder.data['commands'][-1]['decision']=self.agent.last_reason if player!=self.human_role else '人類操作'
         if player!=self.human_role and getattr(self.agent,'last_search',None):
             self.recorder.data['commands'][-1]['search']=deepcopy(self.agent.last_search)
-        self.next_action=pygame.time.get_ticks()+450
+        super().after_command(player,action,uid)
         if self.app.game.phase=='ended': self.save()
     def save(self):
         if self.saved: return
@@ -72,7 +72,7 @@ class BotMode(ComputerController):
         self.app.notify('人機測試回放已儲存。')
     def banner(self):
         role=('打呼者','打巴掌者')[self.human_role]
-        self.app.text(f'人機測試（不影響正式成就）｜你：{role}｜AI：{self.profile["name"]}',42,95,14,(151,169,194))
+        self.app.battle_status_text(f'人機測試（不影響正式成就）｜你：{role}｜AI：{self.profile["name"]}',90,14,(151,169,194))
 
 class ReplayMode:
     kind='replay'
@@ -153,7 +153,7 @@ class ReplayMode:
         if self.playing and not self.app.camera_moving() and not self.app.log_open and pygame.time.get_ticks()>=self.next_action:
             self.move(automatic=True)
     def banner(self):
-        self.app.text(f'回放：{self.replay.path.stem}｜空白鍵播放／暫停，左右鍵逐步｜不影響成就',42,95,14,(151,169,194))
+        self.app.battle_status_text(f'回放：{self.replay.path.stem}｜空白鍵播放／暫停，左右鍵逐步｜不影響成就',90,14,(151,169,194))
     def controls(self):
         a=self.app;r=self.replay
         a.button('上一步',(45,475,130,46),lambda:self.move(-1),r.cursor>0)
@@ -214,7 +214,7 @@ class LabMenu:
     def home(self): self.page='home';self.offset=0
     def draw(self):
         a=self.app
-        a.text('測試 AI ／ 對局回放',45,35,32,(89,216,211))
+        a.page_heading('測試 AI ／ 對局回放',45,35,32)
         if self.page=='home':
             a.wrap('開發者工具：可選內附模型、本機回放；有 snorebot 時也會列出訓練模型與測試結果。此處的試打與回放不影響成就。',45,100,1110,20)
             a.button('我當打呼者，選 AI',(45,230,460,65),lambda:self.profiles(0),accent=True)

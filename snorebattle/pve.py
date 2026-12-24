@@ -16,8 +16,12 @@ DIFFICULTIES={'beginner':'簡單','medium':'中等','expert':'困難'}
 def match_settings(app):
     if app.pve_use_custom_settings:
         return deepcopy(app.config),deepcopy(app.catalog)
-    config,catalog=load_data(app.root)
-    preset=json.loads((app.root/'data/pve_defaults.json').read_text(encoding='utf-8'))
+    return standard_match_settings(app.root)
+
+
+def standard_match_settings(root):
+    config,catalog=load_data(root)
+    preset=json.loads((root/'data/pve_defaults.json').read_text(encoding='utf-8'))
     config.update(preset['config'])
     for card_id,count in preset['copies'].items():
         if card_id in catalog:
@@ -101,7 +105,7 @@ class PvEMode(ComputerController):
 
     def banner(self):
         roles=('打呼者','打巴掌者')
-        self.app.text(f'單人模式 · {DIFFICULTIES[self.difficulty]}｜你：{roles[self.human_role]}｜電腦：{roles[1-self.human_role]}',42,95,14,(151,169,194))
+        self.app.battle_status_text(f'單人模式 · {DIFFICULTIES[self.difficulty]}｜你：{roles[self.human_role]}｜電腦：{roles[1-self.human_role]}',90,14,(151,169,194))
 
 
 def start_pve(app,human_role,difficulty='medium'):

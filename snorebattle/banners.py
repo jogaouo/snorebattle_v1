@@ -25,15 +25,30 @@ def draw(app,title,subtitle,start,duration_ms=TURN_MS,color=GOLD):
     if not 0<=elapsed<duration_ms:return
     t=elapsed/duration_ms
     x=-1280*(1-t/.18)**3 if t<.18 else 1280*((t-.82)/.18)**3 if t>.82 else 0
-    stripe=pygame.Surface((1280,104),pygame.SRCALPHA)
-    stripe.fill((*PANEL,235))
-    pygame.draw.line(stripe,color,(0,1),(1279,1),3)
-    pygame.draw.line(stripe,color,(0,102),(1279,102),3)
-    title_image=app.assets.font(40).render(title,True,color)
-    subtitle_image=app.assets.font(19).render(subtitle,True,TEXT)
-    stripe.blit(title_image,title_image.get_rect(center=(640,37)))
-    stripe.blit(subtitle_image,subtitle_image.get_rect(center=(640,81)))
-    app.canvas.blit(stripe,(round(x),235))
+    width,height=848,104
+    stripe=pygame.Surface((width+8,height+8),pygame.SRCALPHA)
+    right,bottom=width-1,height-1
+    rim=[(14,0),(right-14,0),(right,14),(right,bottom-14),
+         (right-14,bottom),(14,bottom),(0,bottom-14),(0,14)]
+    for offset,ink in ((7,(24,14,43)),(4,(74,48,111)),(0,(22,33,56))):
+        pygame.draw.polygon(stripe,ink,[(px+offset,py+offset) for px,py in rim])
+    pygame.draw.lines(stripe,(105,124,152),True,rim,2)
+    center=width//2
+    for px in (42,width-43):
+        pygame.draw.polygon(stripe,color,[(px-6,52),(px,46),(px+6,52),(px,58)],2)
+    for py in (1,bottom-1):
+        pygame.draw.line(stripe,color,(center-61,py),(center+61,py),3)
+    title_image=app.assets.font(38,bold=True).render(title,True,color)
+    stripe.blit(title_image,title_image.get_rect(center=(center,34 if subtitle else 52)))
+    if subtitle:
+        size=19
+        font=app.assets.font(size,bold=True)
+        while size>12 and font.size(subtitle)[0]>width-112:
+            size-=1
+            font=app.assets.font(size,bold=True)
+        subtitle_image=font.render(subtitle,True,TEXT)
+        stripe.blit(subtitle_image,subtitle_image.get_rect(center=(center,75)))
+    app.canvas.blit(stripe,(round(x)+(app.canvas.get_width()-width)//2,235))
 
 
 def draw_turn(app,notice):

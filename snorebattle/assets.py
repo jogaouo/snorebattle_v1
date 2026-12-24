@@ -15,7 +15,9 @@ class Assets:
                     self.root/'fonts/font.ttf']
         self.font_path=next((str(p) for p in candidates if p.exists()),None)
         self.images={}
-        for name in ('snorer','slapper','background'):
+        self.tutorial_images={}
+        for name in ('snorer','slapper','background','avatar_idle','avatar_snorer_idle',
+                     'avatar_sleep','avatar_score','avatar_surprised','avatar_cards','avatar_mischief'):
             path=self.root/'images'/f'{name}.png'
             if path.exists():
                 try: self.images[name]=pygame.image.load(str(path)).convert_alpha()
@@ -32,9 +34,24 @@ class Assets:
         self.music=MusicEngine(self.root/'audio',Path(root)/'saves'/'music_cache',self.music_volume)
         self.music_path=self.music.source
 
-    def font(self,size):
-        if size not in self.fonts: self.fonts[size]=pygame.font.Font(self.font_path,size)
-        return self.fonts[size]
+    def font(self,size,bold=False):
+        key=(size,bold)
+        if key not in self.fonts:
+            font=pygame.font.Font(self.font_path,size)
+            font.set_bold(bold)
+            self.fonts[key]=font
+        return self.fonts[key]
+
+    def tutorial_image(self,name):
+        if not name or Path(name).name!=name:
+            return None
+        if name not in self.tutorial_images:
+            try:
+                image=pygame.image.load(self.root/'tutorial'/f'{name}.png').convert_alpha()
+            except (OSError,pygame.error):
+                image=None
+            self.tutorial_images[name]=image
+        return self.tutorial_images[name]
 
     def set_sfx_volume(self,volume):
         self.sfx_volume=max(0.0,min(1.0,float(volume)))

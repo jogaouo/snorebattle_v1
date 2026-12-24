@@ -1,4 +1,4 @@
-"""固定劇本清單教學：六關流程、測驗、圖卡、進度與正式存檔隔離。"""
+"""固定劇本清單教學：各關流程、測驗、圖卡、進度與正式存檔隔離。"""
 from copy import deepcopy
 import json
 import os
@@ -67,7 +67,7 @@ class TutorialTests(unittest.TestCase):
         self.assertEqual(self.app.config['duration'],37)
         self.assertEqual(self.app.catalog['ripple']['copies'],0)
 
-    def test_all_six_lessons_follow_formal_rules_and_complete_to_their_list(self):
+    def test_all_lessons_follow_formal_rules_and_complete_to_their_list(self):
         tutorial=self.app.tutorial
         self.assertEqual(len(tutorial.lessons),6)
         for id in tutorial.lessons:
@@ -75,7 +75,7 @@ class TutorialTests(unittest.TestCase):
                 tutorial.start_lesson(id);self.drive()
                 g=self.app.game
                 if id=='snorer':
-                    self.assertEqual(g.players[0].score,20);self.assertLess(g.y,-50)
+                    self.assertEqual(g.players[0].score,23);self.assertLess(g.y,-50)
                 elif id=='slapper':
                     slaps=[e for e in g.events if e['type']=='slapped']
                     self.assertEqual(len(slaps),2);self.assertGreater(slaps[0]['points'],slaps[1]['points'])
@@ -176,14 +176,11 @@ class TutorialTests(unittest.TestCase):
         t=self.app.tutorial;t.start_lesson('slapper')
         self.assertEqual(self.app.game.config['slap_base'],1.04)
         self.drive(lambda step:step.get('focus')=='slap_button')
-        colors=[]
-        original=self.app.panel
-        def panel(rect,color=None,*args,**kwargs):
-            if pygame.Rect(rect)==pygame.Rect(45,475,225,46):colors.append(color)
-            return original(rect,*args,**kwargs) if color is None else original(rect,color,*args,**kwargs)
-        with patch.object(self.app,'panel',side_effect=panel),patch.object(self.app,'mouse',return_value=(-100,-100)):
+        with patch.object(self.app,'draw_arcade_button',wraps=self.app.draw_arcade_button) as buttons, \
+             patch.object(self.app,'mouse',return_value=(-100,-100)):
             self.app.render()
-        self.assertIn((48,100,108),colors)
+        colors=[call.args[1] for call in buttons.call_args_list if call.args[0]==pygame.Rect(45,475,225,46)]
+        self.assertIn((39,194,170),colors)
         self.assertFalse(any(rect==pygame.Rect(45,475,225,46) for rect,fn in self.app.buttons))
         self.drive(lambda step:step.get('presentation')=='locate_chances')
         started=t.focus_started;self.now=started+4999;self.app.render()
@@ -242,15 +239,32 @@ class TutorialTests(unittest.TestCase):
         self.assertNotIn('cards_wave',t.completed)
         t.complete();self.assertEqual(t.page,'cards');self.assertIn('cards_wave',t.completed)
 
-    def test_role_lessons_hide_header_narration_and_show_instruction_cards(self):
-        for lesson in ('snorer','slapper','cards_wave'):
+    def test_all_lessons_use_left_avatar_narration(self):
+        for lesson in self.app.tutorial.lessons:
             t=self.app.tutorial;t.start_lesson(lesson)
-            self.drive(lambda step:step.get('action')=='to_cards')
-            drawn=[]
-            with patch.object(self.app,'text',side_effect=lambda text,*args,**kwargs:drawn.append((str(text),args))):self.app.render()
-            self.assertFalse(any(text in ('旁白','依提示親自操作') for text,args in drawn))
-            hint=t.current['hint']
-            self.assertEqual(''.join(text for text,args in drawn if args[1]>=777),'本步依金框操作。'+hint)
+            with patch.object(self.app,'draw_player_avatar',wraps=self.app.draw_player_avatar) as avatar:
+                self.app.render()
+            avatar.assert_called_once()
+            self.assertEqual(avatar.call_args.kwargs['center'][0],116)
+
+    def test_snorer_narration_reveals_in_order_with_avatar_at_left(self):
+        t=self.app.tutorial;t.start_lesson('snorer')
+        self.drive(lambda step:step.get('focus')=='score_button')
+        with patch.object(self.app,'description_lines',wraps=self.app.description_lines) as lines, \
+             patch.object(self.app,'draw_player_avatar',wraps=self.app.draw_player_avatar) as avatar:
+            self.now=t.focus_started+100
+            self.app.render()
+            clauses=[call.args[0] for call in lines.call_args_list if len(call.args)>1]
+            self.assertEqual(len(clauses),1)
+            first=clauses[0]
+            self.assertEqual(avatar.call_args.args,(0,'surprised'))
+            self.assertEqual(avatar.call_args.kwargs['center'][0],116)
+            lines.reset_mock()
+            self.now=t.focus_started+1300
+            self.app.render()
+            clauses=[call.args[0] for call in lines.call_args_list if len(call.args)>1]
+            self.assertGreater(len(clauses),1)
+            self.assertEqual(clauses[0],first)
 
     def test_both_role_quizzes_keep_selection_unlocked_and_wrong_answer_floats(self):
         for lesson in ('snorer','slapper'):
@@ -303,11 +317,14 @@ class TutorialTests(unittest.TestCase):
                 self.assertNotIn('取得分數',hint)
                 self.assertNotIn('打巴掌',hint)
                 seen.append((title,hint))
-        with patch('snorebattle.banners.draw',side_effect=draw):self.drive()
+        with patch('snorebattle.banners.draw',side_effect=draw), \
+             patch.object(t,'draw_avatar_narration',wraps=t.draw_avatar_narration) as narrator:
+            self.drive()
         self.assertTrue(any(title=='行動階段' for title,hint in seen))
         self.assertTrue(any(title=='出牌階段' for title,hint in seen))
-        self.assertIn(('行動階段',t.lesson['phase_hints']['action']),seen)
-        self.assertIn(('出牌階段',t.lesson['phase_hints']['cards']),seen)
+        self.assertTrue(all(not hint for _,hint in seen))
+        messages=[call.args[0] for call in narrator.call_args_list if call.args]
+        for hint in t.lesson['phase_hints'].values():self.assertIn(hint,messages)
 
     def test_function_lessons_focus_actual_stats_and_block_early_operations(self):
         for lesson,focuses in (('cards_advantage',('hand_limit','preview_range')),('cards_time',('interval','duration'))):
@@ -341,10 +358,14 @@ class TutorialTests(unittest.TestCase):
                         self.assertEqual(app.game.active,t.role)
                         self.assertNotIn('取得分數',hint)
                         self.assertNotIn('紫色預覽',hint)
-                        self.assertEqual(hint,t.lesson['phase_hints'][app.game.phase])
+                        self.assertEqual(hint,'')
                         seen.add(title)
-                with patch('snorebattle.banners.draw',side_effect=draw):self.drive()
+                with patch('snorebattle.banners.draw',side_effect=draw), \
+                     patch.object(t,'draw_avatar_narration',wraps=t.draw_avatar_narration) as narrator:
+                    self.drive()
                 self.assertEqual(seen,{'行動階段','出牌階段'})
+                messages=[call.args[0] for call in narrator.call_args_list if call.args]
+                for hint in t.lesson['phase_hints'].values():self.assertIn(hint,messages)
 
     def test_script_hands_draws_and_opponent_actions_are_deterministic(self):
         for id,lesson in self.app.tutorial.lessons.items():
@@ -359,7 +380,13 @@ class TutorialTests(unittest.TestCase):
                 self.assertEqual(len(cards),a.card_count);self.assertEqual(len({c.uid for c in cards}),a.card_count)
 
     def test_list_click_modal_and_escape_return_without_marking_completed(self):
-        self.click(1060,255)
+        self.click(1060,230)
+        t=self.app.tutorial
+        self.assertEqual(self.app.scene,'opening')
+        self.assertIsNone(t.lesson)
+        self.app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_ESCAPE))
+        self.assertEqual(self.app.scene,'tutorial')
+        self.click(1060,355)
         t=self.app.tutorial
         self.assertEqual(t.lesson['id'],'snorer');self.assertEqual(t.current['kind'],'observe')
         before=state_digest(self.app.game);self.app.command('to_cards')
@@ -368,7 +395,7 @@ class TutorialTests(unittest.TestCase):
         for _ in range(3):
             self.now+=800;self.click(1080,777)
         self.assertEqual(t.current['kind'],'info')
-        self.click(640,665)
+        self.click(1080,777)
         self.assertEqual(t.current['kind'],'command')
         self.app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_ESCAPE))
         self.assertEqual(self.app.scene,'tutorial');self.assertEqual(t.page,'home');self.assertFalse(t.completed)
@@ -377,6 +404,23 @@ class TutorialTests(unittest.TestCase):
         self.assertEqual(t.page,'cards');self.assertFalse(t.completed)
         self.app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_ESCAPE));self.assertEqual(t.page,'home')
         self.app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_ESCAPE));self.assertEqual(self.app.scene,'menu')
+
+    def test_opening_runs_to_end_and_records_first_launch_without_finishing_a_lesson(self):
+        from snorebattle.opening import BEATS,DURATION_MS
+        app=self.app;app.set_scene('menu')
+        app.start_opening(mark_seen=True)
+        started=app.opening.started
+        for timestamp,_,_,_ in BEATS:
+            self.now=started+timestamp+800
+            app.render()
+            self.assertEqual(app.scene,'opening')
+            self.assertIsNone(app.game)
+        self.now=started+DURATION_MS
+        app.render()
+        self.assertEqual(app.scene,'menu')
+        saved=json.loads((self.root/'saves/preferences.json').read_text(encoding='utf-8'))
+        self.assertTrue(saved['opening_seen'])
+        self.assertEqual(saved['tutorial_completed'],[])
         self.assertIsNone(self.app.tutorial);self.assert_isolated()
 
     def test_snorer_opening_zooms_without_advancing_game_and_threshold_regions_pulse(self):
@@ -454,8 +498,8 @@ class TutorialTests(unittest.TestCase):
         self.drive(lambda step:step['kind']=='info')
         self.app.render()
         self.assertEqual(len(self.app.buttons),1)
-        self.assertEqual(self.app.buttons[0][0],pygame.Rect(510,642,260,46))
-        before=t.step_index;self.click(640,665)
+        self.assertEqual(self.app.buttons[0][0],pygame.Rect(970,752,250,50))
+        before=t.step_index;self.click(1095,777)
         self.assertEqual(t.step_index,before+1)
 
     def test_completed_badges_and_replay_keep_progress(self):
@@ -472,7 +516,8 @@ class TutorialTests(unittest.TestCase):
 
     def test_info_cards_can_be_inserted_in_json_and_use_optional_artwork(self):
         path=self.root/'data/tutorial/lessons.json';data=json.loads(path.read_text(encoding='utf-8'))
-        data['lessons'][0]['steps'].insert(1,dict(kind='info',presentation='image_card',title='新增圖卡',body='可在劇本中插入說明。',emphasis='說明',image='custom'))
+        lesson=next(lesson for lesson in data['lessons'] if lesson['id']=='snorer')
+        lesson['steps'].insert(1,dict(kind='info',presentation='image_card',title='新增圖卡',body='可在劇本中插入說明。',emphasis='說明',image='custom'))
         path.write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8')
         folder=self.root/'assets/tutorial';folder.mkdir(parents=True)
         art=pygame.Surface((300,100));art.fill((22,200,160));pygame.image.save(art,str(folder/'custom.png'))

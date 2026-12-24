@@ -87,7 +87,7 @@ def draw_ripple(
     glow = pygame.Surface((w, h), pygame.SRCALPHA)
     pygame.draw.lines(glow, (*theme_color, 32), False, points, 12)
     wave.blit(glow, (0, 0))
-    pygame.draw.lines(wave, (*theme_color, 230), False, points, 4)
+    pygame.draw.lines(wave, (*theme_color, 230), False, points, 8)
 
     wave.fill((0, 0, 0, 0), (0, 0, start_x, h))
     fade_width = width_1x * 0.12
@@ -134,8 +134,8 @@ def draw_ripple(
             canvas, (*color, glow_alpha), end, round(glow_width / 2)
         )
 
-    line_width = round(3.6 * scale)
-    cap_radius = max(1, round(3.6 * scale / 2))
+    line_width = round(4.5 * scale)
+    cap_radius = max(1, line_width // 2)
     for start, end in endpoints:
         pygame.draw.line(canvas, (*color, main_alpha), start, end, line_width)
         pygame.draw.circle(canvas, (*color, main_alpha), end, cap_radius)
@@ -156,7 +156,7 @@ def draw_volume(
     speaker = [(round(x * scale), round(cy + y * scale)) for x, y in (
         (8, -7), (17, -7), (34, -19), (34, 19), (17, 7), (8, 7)
     )]
-    pygame.draw.polygon(canvas, (*theme_color, 230), speaker, max(1, round(2.3 * scale)))
+    pygame.draw.polygon(canvas, (*theme_color, 230), speaker, max(1, round(4 * scale)))
 
     if hover_elapsed is None:
         lit = 1 if quiet else 4
@@ -189,7 +189,7 @@ def draw_turtle(
         return pygame.Rect(round(center + x * unit), round(center + y * unit),
                            round(width * unit), round(height * unit))
 
-    stroke = max(1, round(2.3 * unit))
+    stroke = max(1, round(4 * unit))
     shell = shape(-33, -15, 48, 48)
     pygame.draw.arc(turtle, theme_color, shell, 0, math.pi, stroke)
     pygame.draw.line(turtle, theme_color, shell.midleft, shell.midright, stroke)
@@ -241,7 +241,7 @@ def draw_forecast(
             blink_time -= second_blink
         if blink_time < blink_seconds:
             openness = abs(math.cos(math.pi * blink_time / blink_seconds))
-    stroke = max(1, round(2.7 * unit))
+    stroke = max(1, round(4 * unit))
     for side in (-1, 1):
         points = []
         for sample in range(33):
@@ -265,7 +265,7 @@ def _mini_card(unit: float, theme_color: ThemeColor) -> pygame.Surface:
     face = card.get_rect().inflate(-round(2 * unit), -round(2 * unit))
     radius = max(1, round(3 * unit))
     pygame.draw.rect(card, (25, 37, 60), face, border_radius=radius)
-    pygame.draw.rect(card, theme_color, face, max(1, round(2 * unit)), border_radius=radius)
+    pygame.draw.rect(card, theme_color, face, max(1, round(4 * unit)), border_radius=radius)
     return card
 
 
@@ -280,7 +280,7 @@ def draw_pocket(
     unit = min(w / 96, h / 96)
     cx, cy = w / 2, h / 2
     card = _mini_card(unit, theme_color)
-    stroke = max(1, round(2 * unit))
+    stroke = max(1, round(4 * unit))
 
     idle_positions = ((-16, 1, -23), (-2, -5, 1), (11, -3, 21), (31, -36, 13))
     open_positions = ((-20, 2, -29), (-7, -4, -10), (7, -4, 10), (20, 2, 29))
@@ -323,7 +323,7 @@ def draw_tempo(
     w, h = canvas.get_size()
     unit = min(w / 96, h / 96)
     cy = h / 2
-    stroke = max(1, round(2.7 * unit))
+    stroke = max(1, round(4 * unit))
     for index in range(2):
         cx = w / 2 + direction * (-13 + 26 * index) * unit
         rear = round(cx - 12 * direction * unit)
@@ -344,7 +344,7 @@ def draw_long_night(
     w, h = canvas.get_size()
     unit = min(w / 112, h / 96)
     cx, cy = w / 2, h / 2 - 37 * unit
-    stroke = max(1, round(2.6 * unit))
+    stroke = max(1, round(4.5 * unit))
     outline = []
     for start, first, second, end in (
         ((4, -16), (-14, -17), (-22, 2), (-12, 13)),
@@ -401,9 +401,9 @@ def draw_daybreak(
     unit = min(w / 96, h / 96)
     center = pygame.Vector2(w / 2, h / 2)
     pygame.draw.circle(canvas, theme_color, center, round(12 * unit),
-                       max(1, round(2.7 * unit)))
+                       max(1, round(4 * unit)))
     reach = 20 if hover_elapsed is None else 23 + 3 * min(1.0, hover_elapsed / .15)
-    stroke = max(1, round(2.2 * unit))
+    stroke = max(1, round(4 * unit))
     for index in range(6):
         offset = math.tau * index / 6
         angle = math.degrees(t * 1.2 + offset)
@@ -509,7 +509,7 @@ def draw_blackout_lamp(
     w, h = canvas.get_size()
     unit = min(w / 96, h / 103)
     cx, cy = w / 2, h / 2
-    stroke = max(1, round(2 * unit))
+    stroke = max(1, round(4 * unit))
 
     def point(x, y):
         return round(cx + x * unit), round(cy + y * unit)
@@ -612,7 +612,7 @@ def draw_metronome(
     w, h = canvas.get_size()
     unit = min(w / 96, h / 106)
     cx, cy = w / 2, h / 2
-    stroke = max(1, round(3 * unit))
+    stroke = max(1, round(4.5 * unit))
 
     def point(x, y):
         return round(cx + x * unit), round(cy + y * unit)
@@ -636,7 +636,7 @@ def draw_metronome(
 def draw_deep_breathing(canvas: pygame.Surface, t: float, theme_color: ThemeColor) -> None:
     w, h = canvas.get_size()
     unit = min(w / 96, h / 106)
-    stroke = max(1, round(3 * unit))
+    stroke = max(1, round(4.5 * unit))
     center = canvas.get_rect().center
     phase = (t % .6) / .6
     for ring in (2, 1, 0):
@@ -700,8 +700,17 @@ def render_card_visual(
         renderer(canvas_2x, t, theme_color, hover_elapsed=hover_elapsed)
     else:
         renderer(canvas_2x, t, theme_color)
-    scaled = pygame.transform.smoothscale(canvas_2x, icon_rect.size)
-    target_surface.blit(scaled, icon_rect.topleft)
+    # Full-width paths and flying cards keep their horizontal travel within the inset.
+    wider = {"invert", "forecast", "fast", "slow", "short", "blackout",
+             "stagnation", "silence", "period", "amplitude", "bonus"}
+    width = round(icon_rect.width * 1.1) if card_id in wider else icon_rect.width
+    height = round(icon_rect.height * 1.1) if card_id in wider or card_id in (
+        "ripple", "ripple_reverse", "swell", "quiet", "pocket", "long", "shuffle",
+    ) else icon_rect.height
+    scaled = pygame.transform.smoothscale(canvas_2x, (width, height))
+    visible = pygame.Rect((width-icon_rect.width)//2, (height-icon_rect.height)//2,
+                          icon_rect.width, icon_rect.height)
+    target_surface.blit(scaled, icon_rect.topleft, visible)
 
     if DEBUG_ICON_BOUNDS:
         bounds = pygame.Surface(icon_rect.size, pygame.SRCALPHA)

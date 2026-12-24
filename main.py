@@ -36,6 +36,8 @@ def main():
         from snorebattle.lab_modes import start_bot
         start_bot(app,args.bot,args.human_role)
     elif args.battle: app.start_game()
+    elif not args.smoke and not app.preferences['opening_seen']:
+        app.start_opening(mark_seen=True)
     app.run(args.smoke,args.screenshot)
     return 0
 

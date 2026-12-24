@@ -73,7 +73,12 @@ class PvETests(unittest.TestCase):
         self.assertTrue(mode.is_bot_turn())
         revision=game.revision;self.app.command('to_cards')
         self.assertEqual(game.revision,revision)
-        mode.tick();self.assertGreater(game.revision,revision)
+        first_action=mode.next_action
+        with patch('pygame.time.get_ticks',return_value=first_action-1):
+            mode.tick();self.assertEqual(game.revision,revision)
+        with patch('pygame.time.get_ticks',return_value=first_action):
+            mode.tick();self.assertGreater(game.revision,revision)
+        self.assertEqual(mode.next_action,first_action+1450)
         self.assertIsNone(self.app.selected)
         mode.next_action=10**15
         with patch.object(self.app,'draw_hand') as hand:self.app.render();hand.assert_not_called()
@@ -168,6 +173,7 @@ class PvETests(unittest.TestCase):
         self.assertFalse(achievements.new)
 
     def test_complete_both_roles_replay_every_command_and_restart_as_pve(self):
+        self.app.pve_use_custom_settings=True
         self.app.config.update(duration=18,seed=41)
         # 此流程測試固定總長，避免牌堆循環延時讓測試場數不確定。
         for card in self.app.catalog.values():

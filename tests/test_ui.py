@@ -46,7 +46,7 @@ class UITests(unittest.TestCase):
         with patch.dict(CARD_VISUAL_RENDERERS,clear=True):
             app.draw_hand()
 
-        rect=pygame.Rect(249,576,120,185)
+        rect=pygame.Rect(339,576,120,185)
         text_pixels=[
             (x,y) for x in range(rect.left,rect.right)
             for y in range(rect.top,rect.bottom)
@@ -80,7 +80,7 @@ class UITests(unittest.TestCase):
 
     def test_card_visual_layout_and_ripple_renderer(self):
         app=self.app
-        card_rect=pygame.Rect(249,576,120,185)
+        card_rect=pygame.Rect(339,576,120,185)
         title=app.assets.font(22).render('夢中漣漪',True,TEXT)
         title_rect,icon_rect=compute_card_visual_layout(
             card_rect,title.get_size())
@@ -188,7 +188,7 @@ class UITests(unittest.TestCase):
         game=app.game
         game.players[0].hand=[Card(game.card_count+1,'ripple')]
         app.selected=None
-        rect=pygame.Rect(249,576,120,185)
+        rect=pygame.Rect(339,576,120,185)
         title=app.assets.font(22).render('夢中漣漪',True,TEXT)
         _,icon_rect=compute_card_visual_layout(rect,title.get_size())
         icon=pygame.Surface(icon_rect.size,pygame.SRCALPHA)
@@ -223,7 +223,7 @@ class UITests(unittest.TestCase):
 
     def test_small_desktop_fits_window_and_preserves_click_mapping(self):
         self.assertEqual(initial_window_size((1920,1080)),(1280,840))
-        for desktop in [(1366,768),(1280,720),(800,600)]:
+        for desktop in [(1366,768),(1280,720),(890,600)]:
             width,height=initial_window_size(desktop)
             self.assertLessEqual(width,desktop[0]*.9)
             self.assertLessEqual(height,desktop[1]*.9)
@@ -251,16 +251,16 @@ class UITests(unittest.TestCase):
         self.assertEqual(tuple(app.canvas.get_at((640,0)))[:3],MENU_BG_TOP)
         self.assertEqual(tuple(app.canvas.get_at((640,HEIGHT-1)))[:3],MENU_BG_BOTTOM)
         self.assertEqual(tuple(app.canvas.get_at((430,420)))[:3],(15,23,42))
-        self.assertEqual(tuple(app.canvas.get_at((480,380)))[:3],(30,107,107))
-        self.assertEqual(tuple(app.canvas.get_at((480,460)))[:3],(30,107,107))
-        self.assertEqual(tuple(app.canvas.get_at((480,538)))[:3],(30,107,107))
+        self.assertEqual(tuple(app.canvas.get_at((480,380)))[:3],(39,194,170))
+        self.assertEqual(tuple(app.canvas.get_at((480,460)))[:3],(39,194,170))
+        self.assertEqual(tuple(app.canvas.get_at((480,538)))[:3],(39,194,170))
         self.assertEqual([fn for _,fn in app.buttons[:3]],
                          [app.request_start_game,app.request_online,app.start_tutorial])
         app.preferences['tutorial_completed']=list(app.tutorial_lesson_ids)
         with patch.object(app,'mouse',return_value=(-1,-1)):
             app.render()
-        self.assertEqual(tuple(app.canvas.get_at((480,460)))[:3],(30,107,107))
-        self.assertEqual(tuple(app.canvas.get_at((480,538)))[:3],(30,41,59))
+        self.assertEqual(tuple(app.canvas.get_at((480,460)))[:3],(39,194,170))
+        self.assertEqual(tuple(app.canvas.get_at((480,538)))[:3],(53,62,82))
         app.scene='settings'
         app.render()
         self.assertEqual(tuple(app.canvas.get_at((640,0)))[:3],MENU_BG_TOP)
@@ -622,7 +622,7 @@ class UITests(unittest.TestCase):
         else: g.players[0].hand.remove(card)
         g.players[0].hand.insert(0,card)
         app.render()
-        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(250,650)))
+        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(340,650)))
         self.assertEqual(app.selected,card.uid)
         self.assertEqual(g.phase,'action')
         app.render()
@@ -728,7 +728,7 @@ class UITests(unittest.TestCase):
         with patch.object(app,'mouse',return_value=(640,300)), \
              patch.object(app,'text',side_effect=capture_text):
             app.render()
-        for line in app.description_lines(description)[:6]:self.assertIn(line,texts)
+        for line in app.description_lines(description,bold=True)[:6]:self.assertIn(line,texts)
         self.assertNotIn('?',texts)
         title_rect=app._hand_card_rects[card.uid]
         title_area=pygame.Rect(
@@ -743,7 +743,7 @@ class UITests(unittest.TestCase):
         with patch.object(app,'mouse',return_value=card_center), \
              patch.object(app,'text',side_effect=capture_text):
             app.render()
-        for line in app.description_lines(description)[:6]:self.assertIn(line,texts)
+        for line in app.description_lines(description,bold=True)[:6]:self.assertIn(line,texts)
         self.assertNotIn('?',texts)
         self.assertTrue(any(text==app.game.catalog[card.definition]['name']
                             for text in texts))
@@ -759,8 +759,10 @@ class UITests(unittest.TestCase):
         self.assertEqual(app.battle_moon_image.get_size(),(68,68))
         with patch.object(app,'translucent_rect',wraps=app.translucent_rect) as layer:
             app.draw_graph()
-        self.assertEqual(layer.call_args_list[0].args,
-                         (pygame.Rect(32,120,1216,304),(25,37,60),115,14))
+        self.assertEqual([call.args for call in layer.call_args_list[:2]], [
+            (pygame.Rect(37,128,1216,304),(8,10,23),150,14),
+            (pygame.Rect(32,120,1216,304),(25,37,60),115,14),
+        ])
         app.game.x=5
         with patch.object(app.game,'stat',return_value=10):
             self.assertEqual(app._battle_moon_position(inner),(640,113))
@@ -775,43 +777,19 @@ class UITests(unittest.TestCase):
             app.game.x=1
             self.assertEqual(app._battle_moon_position(inner),(1208,378))
 
-    def test_unknown_cloud_uses_cached_multilayer_mist_and_no_label(self):
+    def test_unknown_cloud_caches_angular_layers_in_tutorial(self):
         app=self.app
         unknown=pygame.Rect(800,168,430,232)
-        app.canvas.fill((10,20,30))
-        with patch('pygame.draw.ellipse',wraps=pygame.draw.ellipse) as ellipses, \
-             patch('pygame.draw.rect',wraps=pygame.draw.rect) as rects, \
-             patch('pygame.draw.polygon',wraps=pygame.draw.polygon) as polygons, \
-             patch('pygame.mask.from_surface',wraps=pygame.mask.from_surface) as masks, \
-             patch('pygame.draw.circle',wraps=pygame.draw.circle) as circles, \
-             patch('pygame.transform.smoothscale',wraps=pygame.transform.smoothscale) as smoothscale, \
+        with patch.object(app,'_make_angular_cloud',wraps=app._make_angular_cloud) as make, \
              patch.object(app,'text') as text:
             app.draw_unknown_cloud(unknown)
-            initial_scale_count=smoothscale.call_count
-            moved_unknown=pygame.Rect(810,178,430,232)
-            app.draw_unknown_cloud(moved_unknown)
-        self.assertEqual(masks.call_count,1)
-        self.assertEqual(polygons.call_count,0)
-        shape_surface=masks.call_args.args[0]
-        self.assertEqual(shape_surface.get_size(),(unknown.width+270,unknown.height+270))
-        self.assertTrue(shape_surface.get_flags() & pygame.SRCALPHA)
-        self.assertEqual(len(ellipses.call_args_list),9)
-        self.assertEqual(ellipses.call_args_list[0].args[1],(255,255,255,255))
-        self.assertEqual(len(rects.call_args_list),1)
-        self.assertEqual(rects.call_args_list[0].args[1],(255,255,255,255))
-        self.assertEqual([call.args[2].size for call in ellipses.call_args_list[6:]],
-                         [(28,28),(20,20),(14,14)])
-        self.assertEqual(circles.call_count,0)
-        self.assertGreater(min(app.canvas.get_at((1015,340))[:3]),180)
-        cloud_key,pad,cloud_surf=app._unknown_cloud_cache
-        self.assertEqual(pad,135)
-        self.assertIn('multilayer-mist-v2',cloud_key)
-        self.assertEqual(cloud_surf.get_size(),(unknown.width+270,unknown.height+270))
-        self.assertEqual(cloud_surf.get_at((0,0)).a,0)
+            cached=app._angular_cloud_cache
+            with patch.object(app,'tutorial',object()):
+                app.draw_unknown_cloud(unknown.move(10,10))
+        self.assertEqual(make.call_count,3)
+        self.assertIs(app._angular_cloud_cache,cached)
+        self.assertEqual(cached[0],unknown.size)
         text.assert_not_called()
-        self.assertEqual(smoothscale.call_count,initial_scale_count)
-        for bubble_center in [(1165,428),(1248,470),(1248,525)]:
-            self.assertGreater(min(app.canvas.get_at(bubble_center)[:3]),120)
 
     def test_dream_sheep_animates_within_cloud_center(self):
         app=self.app
@@ -877,7 +855,7 @@ class UITests(unittest.TestCase):
         g.catalog[card.definition]['description']='很長的測試敘述。'*50
         app.select(card.uid)
         app.render()
-        with patch.object(app,'mouse',return_value=(950,700)):
+        with patch.object(app,'mouse',return_value=(1040,700)):
             app.handle(pygame.event.Event(pygame.MOUSEWHEEL,y=-2,x=0))
         app.render()
         self.assertEqual(app.detail_scroll,2)
@@ -916,14 +894,14 @@ class UITests(unittest.TestCase):
         g.draw(0,6-len(g.players[0].hand))
         fifth=g.players[0].hand[4]
         app.render()
-        self.assertEqual(tuple(app.canvas.get_at((800,600)))[:3],PANEL)
-        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(800,650)))
+        self.assertEqual(tuple(app.canvas.get_at((890,600)))[:3],PANEL)
+        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(890,650)))
         self.assertEqual(app.selected,fifth.uid)
         self.assertEqual(app.hand_offset,1)
         app.hand_offset=len(g.players[0].hand)-4
         app.render()
-        self.assertNotEqual(tuple(app.canvas.get_at((800,600)))[:3],PANEL)
-        self.assertTrue(all(rect.right<=815 for rect,fn in app.buttons if rect.top==576))
+        self.assertNotEqual(tuple(app.canvas.get_at((890,600)))[:3],PANEL)
+        self.assertTrue(all(rect.right<=905 for rect,fn in app.buttons if rect.top==576))
 
 
     def test_hand_peeks_both_sides_and_left_click_reveals(self):
@@ -931,19 +909,19 @@ class UITests(unittest.TestCase):
         app=self.app; g=app.game
         g.draw(0,8-len(g.players[0].hand))
         app.render()
-        self.assertNotEqual(tuple(app.canvas.get_at((215,600)))[:3],PANEL)
-        self.assertEqual(tuple(app.canvas.get_at((800,600)))[:3],PANEL)
+        self.assertNotEqual(tuple(app.canvas.get_at((305,586)))[:3],PANEL)
+        self.assertEqual(tuple(app.canvas.get_at((890,600)))[:3],PANEL)
         app.hand_offset=2; app.render()
-        self.assertEqual(tuple(app.canvas.get_at((215,600)))[:3],PANEL)
-        self.assertEqual(tuple(app.canvas.get_at((800,600)))[:3],PANEL)
+        self.assertEqual(tuple(app.canvas.get_at((305,586)))[:3],PANEL)
+        self.assertEqual(tuple(app.canvas.get_at((890,600)))[:3],PANEL)
         previous=g.players[0].hand[1]
-        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(215,650)))
+        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(305,650)))
         self.assertEqual(app.selected,previous.uid)
         self.assertEqual(app.hand_offset,1)
         app.hand_offset=len(g.players[0].hand)-4; app.render()
-        self.assertEqual(tuple(app.canvas.get_at((215,600)))[:3],PANEL)
-        self.assertNotEqual(tuple(app.canvas.get_at((800,600)))[:3],PANEL)
-        self.assertTrue(all(rect.left>=205 and rect.right<=815
+        self.assertEqual(tuple(app.canvas.get_at((305,586)))[:3],PANEL)
+        self.assertNotEqual(tuple(app.canvas.get_at((890,600)))[:3],PANEL)
+        self.assertTrue(all(rect.left>=295 and rect.right<=905
                             for rect,fn in app.buttons if rect.top==576))
 
 
@@ -954,7 +932,8 @@ class UITests(unittest.TestCase):
         with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))):
             app.render()
         self.assertFalse(any('正閾值' in text for text in texts))
-        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(480,645)))
+        slap_base_plus=max((rect for rect,_ in app.buttons if rect.left==465),key=lambda rect:rect.top)
+        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=slap_base_plus.center))
         self.assertEqual(app.config['slap_base'],1.06)
         app.config['slap_base']=1.1; texts.clear()
         with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))):
@@ -1000,7 +979,7 @@ class UITests(unittest.TestCase):
         self.assertFalse(any(rect.collidepoint(1170,80) for rect,fn in app.buttons))
         app.scroll_settings(-10**6);self.assertEqual(app.settings_scroll,0)
 
-    def test_combined_settings_audio_slider_and_no_tabs_or_extra_notes(self):
+    def test_combined_settings_audio_slider_and_deck_tabs(self):
         app=self.app;app.scene='settings'
         texts=[];labels=[];original=app.button
         def button(label,*args,**kwargs):
@@ -1008,10 +987,38 @@ class UITests(unittest.TestCase):
         with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))),patch.object(app,'button',side_effect=button):
             app.render()
         self.assertIn('音效',texts);self.assertIn('基礎波型與對局',texts);self.assertIn('卡牌組成',texts)
+        self.assertIn('自訂牌組',labels);self.assertIn('標準牌組',labels)
         self.assertFalse(any(label in ('音效','對局設定','卡牌組成') or '試聽' in label for label in labels))
         with patch.object(app,'mouse',return_value=(620,185)):
             app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(620,185)))
         self.assertAlmostEqual(app.preferences['sfx_volume'],.5)
+
+    def test_standard_settings_tab_shows_pve_preset_and_keeps_custom_draft(self):
+        from snorebattle.app import SETTINGS_RULES_Y, SETTINGS_VIEW
+        from snorebattle.pve import standard_match_settings
+        app=self.app;app.set_scene('settings')
+        standard_config,standard_catalog=standard_match_settings(app.root)
+        app.adjust('duration',10);app.adjust_copies('ripple',1)
+        custom_duration=app.config['duration'];custom_copies=app.catalog['ripple']['copies']
+        app.render()
+        self.assertIsNone(app._settings_standard)
+        tab_y=SETTINGS_VIEW.top+SETTINGS_RULES_Y-15
+        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(280,tab_y)))
+        app.render()
+        self.assertEqual(app._settings_standard,(standard_config,standard_catalog))
+        self.assertEqual(app.settings_card_rows()[0][1]['copies'],standard_catalog[app.settings_card_rows()[0][0]]['copies'])
+        self.assertFalse(any(rect.left==465 for rect,fn in app.buttons))
+        app.scroll_settings(10000);app.render()
+        self.assertFalse(any(rect.left==1155 for rect,fn in app.buttons))
+        app.scroll_settings(-10000);app.render()
+        app.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(135,tab_y)))
+        app.render()
+        self.assertIsNone(app._settings_standard)
+        self.assertEqual(app.config['duration'],custom_duration)
+        self.assertEqual(app.catalog['ripple']['copies'],custom_copies)
+        app.select_settings_deck(True)
+        app.set_scene('menu');app.set_scene('settings')
+        self.assertIsNone(app._settings_standard)
 
     def test_battle_and_card_details_have_no_equipment_controls(self):
         app=self.app;texts=[];buttons=[]
@@ -1021,7 +1028,7 @@ class UITests(unittest.TestCase):
         with patch.object(app,'text',side_effect=lambda text,*args,**kwargs:texts.append(str(text))),patch.object(app,'button',side_effect=button):app.render()
         self.assertFalse(any('道具' in text for text in texts+buttons))
         card=app.game.players[0].hand[0];app.select(card.uid)
-        self.assertEqual(app.selected_details()[0]['id'],card.definition)
+        self.assertEqual(app.selected_details()['id'],card.definition)
         app.select(card.uid);self.assertIsNone(app.selected_details())
 
     def test_setting_card_descriptions_wrap_fully_without_overlapping_controls(self):
