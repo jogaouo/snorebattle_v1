@@ -349,12 +349,13 @@ class Tutorial:
             self.draw_special_focus(a.canvas.copy())
         elif focus in ('hand_limit','preview_range','interval','duration'):self.draw_stat_focus(a.canvas.copy())
         elif focus.startswith('wave_'):self.draw_wave_comparison()
-        elif spotlight and focus!='special_flashlight':self.draw_spotlight(a.canvas.copy())
-        elif presentation=='role_intro':a.translucent_rect(a.canvas.get_rect(),(0,0,0),155)
+        elif spotlight and focus not in ('special_flashlight','scoreboard'):self.draw_spotlight(a.canvas.copy())
+        elif presentation=='role_intro' and focus!='scoreboard':a.translucent_rect(a.canvas.get_rect(),(0,0,0),155)
         elif presentation=='locate_chances':self.draw_chance_location()
         elif presentation=='action_banner':self.draw_phase_banner()
         elif presentation in ('locate_score','locate_slap'):self.draw_score_location()
         self.draw_lesson_header()
+        if focus=='scoreboard':self.draw_scoreboard_focus()
         self.drawing_controls=True
         try:
             if step['kind']!='info':
@@ -383,6 +384,14 @@ class Tutorial:
         a.draw_battle_score()
         phase={'action':'行動階段','cards':'出牌階段'}.get(a.game.phase)
         if phase:a.text(phase,48,54,18,MUTED)
+
+    def draw_scoreboard_focus(self):
+        a=self.app
+        rect=pygame.Rect(a.canvas.get_width()//2-166,18,332,66)
+        score=a.canvas.subsurface(rect).copy()
+        a.translucent_rect(a.canvas.get_rect(),(0,0,0),157)
+        a.canvas.blit(score,rect)
+        pygame.draw.rect(a.canvas,GOLD,rect,3,border_radius=8)
 
     def draw_avatar_narration(self,message=None,*,started=None):
         a=self.app;step=self.current
