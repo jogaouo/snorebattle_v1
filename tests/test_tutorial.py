@@ -385,7 +385,8 @@ class TutorialTests(unittest.TestCase):
         self.assertEqual(self.app.scene,'opening')
         self.assertIsNone(t.lesson)
         self.app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_ESCAPE))
-        self.assertEqual(self.app.scene,'tutorial')
+        self.assertEqual(self.app.scene,'menu')
+        self.app.start_tutorial()
         self.click(1060,355)
         t=self.app.tutorial
         self.assertEqual(t.lesson['id'],'snorer');self.assertEqual(t.current['kind'],'observe')
@@ -406,22 +407,95 @@ class TutorialTests(unittest.TestCase):
         self.app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_ESCAPE));self.assertEqual(self.app.scene,'menu')
 
     def test_opening_runs_to_end_and_records_first_launch_without_finishing_a_lesson(self):
-        from snorebattle.opening import BEATS,DURATION_MS
+        from snorebattle.opening import BEATS,FINALE_DURATION_MS,FINALE_IMPACT_MS
+        from snorebattle.opening_guide import ENTRANCE_MS,STEPS
         app=self.app;app.set_scene('menu')
         app.start_opening(mark_seen=True)
+        for index,(_,dialogue_start,lines) in enumerate(BEATS):
+            shot_started=app.opening.started
+            for line_index,_ in enumerate(lines):
+                self.now+=dialogue_start+10000
+                app.render()
+                self.assertEqual(app.scene,'opening')
+                self.assertEqual(app.opening.index,index)
+                self.assertEqual(app.opening.line_index,line_index)
+                self.assertEqual(app.opening.started,shot_started)
+                self.assertIsNone(app.game)
+                self.click(980,718)
         started=app.opening.started
-        for timestamp,_,_,_ in BEATS:
-            self.now=started+timestamp+800
+        for elapsed in (100,500,FINALE_IMPACT_MS,FINALE_DURATION_MS-1):
+            self.now=started+elapsed
             app.render()
             self.assertEqual(app.scene,'opening')
-            self.assertIsNone(app.game)
-        self.now=started+DURATION_MS
+        self.now=started+FINALE_DURATION_MS
         app.render()
+        guide=app.opening.guide
+        self.now=guide.started+ENTRANCE_MS
+        for index,_ in enumerate(STEPS):
+            app.render()
+            self.assertEqual(guide.step,index)
+            self.assertIsNone(app.game)
+            target=guide.targets[index]
+            self.assertFalse(any(button.collidepoint(target.center) for button,_ in app.buttons))
+            self.click(1100,768)
         self.assertEqual(app.scene,'menu')
         saved=json.loads((self.root/'saves/preferences.json').read_text(encoding='utf-8'))
         self.assertTrue(saved['opening_seen'])
         self.assertEqual(saved['tutorial_completed'],[])
         self.assertIsNone(self.app.tutorial);self.assert_isolated()
+
+    def test_page_guides_open_once_from_main_menu_and_exit_to_the_same_page(self):
+        app=self.app
+        for menu_index,page in ((0,'singleplayer'),(1,'online'),(4,'settings')):
+            app.set_scene('menu');app.render()
+            menu_point=app.buttons[menu_index][0].center
+            self.click(*menu_point)
+            self.assertEqual(app.scene,page)
+            guide=app.page_guide
+            self.assertEqual(guide.page,page)
+            for index in range(len(guide.steps)):
+                app.render()
+                self.assertEqual(guide.index,index)
+                self.assertEqual(len(app.buttons),2)
+                self.click(*app.buttons[-1][0].center)
+            self.assertEqual(app.scene,page)
+            self.assertIsNone(app.page_guide)
+            app.set_scene('menu');self.click(*menu_point)
+            self.assertEqual(app.scene,page)
+            self.assertIsNone(app.page_guide)
+        app.set_scene('menu')
+        saved=json.loads((self.root/'saves/preferences.json').read_text(encoding='utf-8'))
+        self.assertEqual(saved['page_guides_seen'],['singleplayer','online','settings'])
+
+    def test_hidden_game_reset_backs_up_settings_and_progress_and_restarts_opening(self):
+        from snorebattle.pve import standard_match_settings
+        app=self.app;app.set_scene('menu')
+        app.preferences.update(opening_seen=True,page_guides_seen=['settings'],tutorial_completed=['snorer'])
+        app.save_preferences()
+        app.set_scene('settings');app.set_sfx_volume(.81)
+        app.render()
+        self.assertFalse(any(rect.collidepoint(1090,790) for rect,_ in app.buttons))
+        app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_F10,mod=pygame.KMOD_CTRL|pygame.KMOD_SHIFT))
+        self.assertTrue(app.reset_confirmation)
+        self.click(408,479)
+        self.assertFalse(app.reset_confirmation)
+        self.assertTrue(self.achievements.exists())
+        app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_F10,mod=pygame.KMOD_CTRL|pygame.KMOD_SHIFT))
+        self.click(824,479)
+        self.assertEqual(app.scene,'opening')
+        standard_config,standard_catalog=standard_match_settings(self.root)
+        self.assertEqual(app.config,standard_config)
+        self.assertEqual(app.catalog,standard_catalog)
+        self.assertFalse(self.achievements.exists())
+        self.assertEqual(app.preferences['sfx_volume'],.7)
+        self.assertFalse(app.preferences['opening_seen'])
+        self.assertEqual(app.preferences['page_guides_seen'],[])
+        self.assertEqual(app.preferences['tutorial_completed'],[])
+        backup=next((self.root/'saves').glob('reset-*'))
+        self.assertEqual((backup/'settings.json').read_bytes(),self.settings_before)
+        self.assertEqual((backup/'achievements.json').read_bytes(),self.achievements_before)
+        saved=json.loads((backup/'preferences.json').read_text(encoding='utf-8'))
+        self.assertEqual(saved['page_guides_seen'],['settings'])
 
     def test_snorer_opening_zooms_without_advancing_game_and_threshold_regions_pulse(self):
         t=self.app.tutorial;t.start_lesson('snorer')

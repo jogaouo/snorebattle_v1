@@ -5,14 +5,16 @@ import json
 import math
 import os
 import random
+import tempfile
 import pygame
 from .assets import Assets
 from . import glide
 from .ending import MatchEnding
-from .core import Game,Command,RuleError,ROLES,load_data
+from .core import Game,Command,RuleError,ROLES
 from .scoring import slap_points
 from .achievements import Achievements,DEFINITIONS
 from .lab_modes import LabMenu
+from .pve import standard_match_settings
 from .tutorial import load_lessons
 from .card_visuals import (
     compute_card_visual_layout,
@@ -24,6 +26,8 @@ WIDTH,HEIGHT=1280,840
 SETTINGS_VIEW=pygame.Rect(20,100,1240,640)
 SETTINGS_RULES_Y=318
 SETTINGS_CARDS_Y=SETTINGS_RULES_Y+330
+DEFAULT_PREFERENCES={'sfx_volume':.7,'music_volume':.35,'tutorial_done':False,'tutorial_completed':[],
+                     'opening_seen':False,'page_guides_seen':[]}
 BG=(15,22,40); PANEL=(25,37,60); LINE=(53,70,98)
 TEXT=(231,238,249); MUTED=(151,169,194); CYAN=(89,216,211)
 CORAL=(255,146,124); GOLD=(247,204,113); PREVIEW=(220,159,255)
@@ -71,9 +75,10 @@ class App:
         self._dream_sheep_ground=self._make_dream_sheep(False)
         self._dream_sheep_jumping=self._make_dream_sheep(True)
         self.assets=Assets(root)
-        self.preferences={'sfx_volume':.7,'music_volume':.35,'tutorial_done':False,'tutorial_completed':[],
-                          'opening_seen':False}
+        self.preferences=deepcopy(DEFAULT_PREFERENCES)
         self.opening=None
+        self.page_guide=None
+        self.reset_confirmation=False
         try:
             saved_preferences=json.loads((self.root/'saves/preferences.json').read_text(encoding='utf-8'))
             volume=saved_preferences.get('sfx_volume',.7)
@@ -84,6 +89,9 @@ class App:
                 self.preferences['music_volume']=max(0.0,min(1.0,volume))
             self.preferences['tutorial_done']=saved_preferences.get('tutorial_done') is True
             self.preferences['opening_seen']=saved_preferences.get('opening_seen') is True
+            seen=saved_preferences.get('page_guides_seen',[])
+            if isinstance(seen,list):
+                self.preferences['page_guides_seen']=list(dict.fromkeys(x for x in seen if isinstance(x,str)))
             completed=saved_preferences.get('tutorial_completed',[])
             if isinstance(completed,list):
                 self.preferences['tutorial_completed']=list(dict.fromkeys(x for x in completed if isinstance(x,str)))
@@ -101,7 +109,7 @@ class App:
         self._settings_standard=None
         self.pve_difficulty='medium'
         self.pve_use_custom_settings=False
-        self.config,self.catalog=load_data(root)
+        self.config,self.catalog=standard_match_settings(self.root)
         settings=self.root/'saves/settings.json'
         if settings.exists():
             try:
@@ -515,9 +523,9 @@ class App:
         try:self.tutorial=Tutorial(self)
         except (OSError,ValueError,KeyError) as error:self.notify('無法載入教學：'+str(error))
 
-    def start_opening(self,return_scene='menu',*,mark_seen=False):
+    def start_opening(self,*,mark_seen=False):
         from .opening import Opening
-        self.opening=Opening(return_scene,mark_seen)
+        self.opening=Opening(mark_seen)
         self.set_scene('opening')
 
     def finish_opening(self):
@@ -528,7 +536,76 @@ class App:
             self.preferences['opening_seen']=True
             try:self.save_preferences()
             except OSError:self.notify('無法儲存開場播放紀錄。')
-        self.set_scene(opening.return_scene)
+        self.set_scene('menu')
+
+    def offer_page_guide(self):
+        from .page_guide import GUIDES,PageGuide
+        if self.scene in GUIDES and self.scene not in self.preferences['page_guides_seen']:
+            self.page_guide=PageGuide(self.scene)
+            self.buttons.clear()
+
+    def finish_page_guide(self):
+        guide=self.page_guide
+        if guide is None:return
+        self.page_guide=None
+        self.buttons.clear()
+        if guide.page=='settings':self.settings_scroll=0
+        self.preferences['page_guides_seen'].append(guide.page)
+        try:self.save_preferences({'page_guides_seen':self.preferences['page_guides_seen']})
+        except (OSError,ValueError):self.notify('無法儲存頁面導覽紀錄。')
+
+    def reset_game(self):
+        folder=self.root/'saves'
+        archived=[]
+        try:
+            config,catalog=standard_match_settings(self.root)
+            config['amplitude']=50
+            folder.mkdir(parents=True,exist_ok=True)
+            backup=Path(tempfile.mkdtemp(prefix='reset-',dir=folder))
+            staged=backup/'initial-settings.json'
+            staged.write_text(json.dumps(dict(config=config,copies={k:c['copies'] for k,c in catalog.items()}),
+                                         ensure_ascii=False,indent=2),encoding='utf-8')
+            for name in ('settings.json','preferences.json','achievements.json'):
+                path=folder/name
+                if path.exists():
+                    destination=backup/name
+                    path.replace(destination)
+                    archived.append((path,destination))
+            staged.replace(folder/'settings.json')
+        except (OSError,ValueError,KeyError) as error:
+            for path,destination in reversed(archived):
+                try:destination.replace(path)
+                except OSError:continue
+            self.reset_confirmation=False
+            self.notify('重設失敗，請查看備份。' if archived else '重設失敗：'+str(error))
+            return
+        self._settings_snapshot=None
+        self.config,self.catalog=config,catalog
+        self.preferences=deepcopy(DEFAULT_PREFERENCES)
+        self.set_sfx_volume(self.preferences['sfx_volume'])
+        self.set_music_volume(self.preferences['music_volume'])
+        self.pve_difficulty='medium'
+        self.pve_use_custom_settings=False
+        self.set_scene('menu')
+        self.start_opening(mark_seen=True)
+
+    def draw_reset_confirmation(self):
+        self.buttons.clear()
+        self.translucent_rect(self.canvas.get_rect(),(0,0,0),175)
+        self.draw_frame((300,278,680,250))
+        self.text('重設遊戲並重播開場？',326,302,28,GOLD)
+        self.wrap('將還原設定與自訂牌組，清空成就、教學與導覽進度。原始存檔會備份，對戰紀錄與回放會保留。',
+                  326,359,622,20,line_height=28,max_lines=3)
+        self.button('取消',(326,455,170,49),self.cancel_reset)
+        self.button('重設遊戲',(717,455,235,49),self.reset_game,accent=True)
+
+    def cancel_reset(self):
+        self.reset_confirmation=False
+        self.buttons.clear()
+
+    def request_reset(self):
+        self.reset_confirmation=True
+        self.buttons.clear()
 
     def set_pve_difficulty(self,difficulty):
         if difficulty in ('beginner','medium'):self.pve_difficulty=difficulty
@@ -561,6 +638,9 @@ class App:
             self.button('開始單人對戰',(x+25,540,505,55),lambda r=role:self.request_pve(r),accent=True)
         self.button('返回主選單',(65,740,240,48),lambda:self.set_scene('menu'))
         setup='自訂牌組' if self.pve_use_custom_settings else '標準牌組'
+        note='解鎖擊敗電腦的成就需使用標準牌組。'
+        note_width=self.assets.font(17,bold=True).size(note)[0]
+        self.text(note,1200-note_width,709,17,MUTED)
         self.button(f'目前使用：{setup}',(895,740,305,48),self.toggle_pve_settings)
 
     def tutorial_intro(self):
@@ -927,8 +1007,10 @@ class App:
 
 
     def set_scene(self,scene):
+        if self.page_guide and self.page_guide.page!=scene:self.page_guide=None
         settings_scenes=('settings','setup')
         if self.scene in settings_scenes and scene not in settings_scenes:
+            self.reset_confirmation=False
             self._settings_standard=None
             if self._settings_snapshot is not None:
                 saved=self._settings_snapshot
@@ -971,10 +1053,17 @@ class App:
         self.preferences['music_volume']=round(max(0.0,min(1.0,volume)),2)
         self.assets.set_music_volume(self.preferences['music_volume'])
 
-    def save_preferences(self):
+    def save_preferences(self,updates=None):
         folder=self.root/'saves'
         folder.mkdir(parents=True,exist_ok=True)
-        (folder/'preferences.json').write_text(json.dumps(self.preferences,ensure_ascii=False,indent=2),encoding='utf-8')
+        path=folder/'preferences.json'
+        preferences=self.preferences
+        if updates is not None:
+            try:preferences=json.loads(path.read_text(encoding='utf-8'))
+            except FileNotFoundError:preferences={}
+            if not isinstance(preferences,dict):raise ValueError('設定檔格式錯誤')
+            preferences.update(updates)
+        path.write_text(json.dumps(preferences,ensure_ascii=False,indent=2),encoding='utf-8')
 
     def settings_snapshot(self):
         return dict(config=deepcopy(self.config),copies={key:card['copies'] for key,card in self.catalog.items()},
@@ -996,7 +1085,6 @@ class App:
         if not standard:
             self._settings_standard=None
         elif self._settings_standard is None:
-            from .pve import standard_match_settings
             try:self._settings_standard=standard_match_settings(self.root)
             except (OSError,ValueError,KeyError):self.notify('標準牌組讀取失敗。')
 
@@ -1556,14 +1644,16 @@ class App:
     def slap_badge_rect():
         return pygame.Rect(365,475,186,46)
 
-    def draw_player_avatar(self,role,expression='idle',*,center=None):
+    def draw_player_avatar(self,role,expression='idle',*,center=None,transition=None,
+                           head_angle=0,head_offset=(0,0)):
         cx,cy=center if center is not None else (116,732)
         depth=(8,9,17)
         now=pygame.time.get_ticks()
         game_id=self.game.id if self.game is not None else None
         state=self._avatar_expression_state
         if center is not None:
-            state=(game_id,expression,expression,now-340)
+            previous,elapsed=transition if transition is not None else (expression,340)
+            state=(game_id,expression,previous,now-max(0,elapsed))
         elif state is None or state[0]!=game_id:
             state=(game_id,expression,expression,now-340)
             self._avatar_sway_start=now+random.randint(800,1400)
@@ -1626,11 +1716,13 @@ class App:
         if sway>=1:
             self._avatar_sway_start=now+random.randint(6400,7800)
         if 0<sway<1:
-            angle=8*math.sin(math.tau*sway)*math.sin(math.pi*sway)
+            head_angle+=8*math.sin(math.tau*sway)*math.sin(math.pi*sway)
+        if head_angle:
             pivot=pygame.Vector2(cx,cy)
-            center=pivot+(pygame.Vector2(layer_rect.center)-pivot).rotate(-angle)
-            layer=pygame.transform.rotate(layer,angle)
-            layer_rect=layer.get_rect(center=center)
+            head_center=pivot+(pygame.Vector2(layer_rect.center)-pivot).rotate(-head_angle)
+            layer=pygame.transform.rotate(layer,head_angle)
+            layer_rect=layer.get_rect(center=head_center)
+        layer_rect.move_ip(round(head_offset[0]),round(head_offset[1]))
         self.canvas.blit(layer,layer_rect)
 
     def player_avatar_expression(self,expression):
@@ -1638,8 +1730,12 @@ class App:
         if face is None:
             fallback={'idle':'(´_ゝ`)','snorer_idle':'( º﹃º )',
                       'sleep':'(ᴗ˳ᴗ)','score':'(ﾟ3ﾟ)～♪','surprised':'Σ(°Д°;',
-                      'cards':'( ｰ̀εｰ́ )','mischief':'(｀▽´)'}
-            face=self.assets.font(21,bold=True).render(fallback[expression],True,(49,32,43))
+                      'cards':'( ｰ̀εｰ́ )','mischief':'(｀▽´)',
+                      'glitch_0':'（呼……嚕）','glitch_1':'（噗呼呼！）',
+                      'glitch_2':'（再睡一下）','glitch_3':'（ㄚㄚ喔喔）',
+                      'opening_angry':'(#｀皿´)'}
+            size=17 if expression.startswith('glitch_') else 21
+            face=self.assets.font(size,bold=True).render(fallback[expression],True,(49,32,43))
             if expression in ('surprised','cards'):
                 face=pygame.transform.flip(face,True,False)
         return face
@@ -1889,6 +1985,8 @@ class App:
         {'menu':self.menu,'setup':self.settings,'settings':self.settings,
          'achievements':self.achievements,'battle':self.battle,'lab':self.lab_menu.draw,'tutorial':self.tutorial_intro,'singleplayer':self.singleplayer,'online':lambda:self.online.draw(),
          'opening':lambda:self.opening.draw(self)}[self.scene]()
+        if self.page_guide and self.page_guide.page==self.scene:self.page_guide.draw(self)
+        if self.reset_confirmation:self.draw_reset_confirmation()
         if self.scene=='battle': self.draw_blackout_overlay()
         if self.scene=='battle' and self.tutorial:self.tutorial.draw_overlay()
         if self.scene=='battle' and self.online:self.online.draw_turn_notice()
@@ -1926,6 +2024,13 @@ class App:
         pygame.display.flip()
 
     def handle(self,event):
+        if self.reset_confirmation:
+            if event.type==pygame.KEYDOWN and event.key==pygame.K_ESCAPE:self.cancel_reset()
+            if event.type in (pygame.KEYDOWN,pygame.MOUSEWHEEL,pygame.TEXTINPUT):return
+        if self.page_guide:
+            if event.type==pygame.KEYDOWN and event.key==pygame.K_ESCAPE:
+                self.finish_page_guide();return
+            if event.type in (pygame.KEYDOWN,pygame.MOUSEWHEEL,pygame.TEXTINPUT):return
         if self.online and self.online.handle(event):return
         if self.cards_confirmation is not None:
             if event.type==pygame.KEYDOWN:
@@ -1937,6 +2042,9 @@ class App:
             self.running=False
         elif event.type==pygame.KEYDOWN:
             mods=getattr(event,'mod',0)
+            if self.scene in ('settings','setup') and event.key==pygame.K_F10 and mods & pygame.KMOD_CTRL and mods & pygame.KMOD_SHIFT:
+                self.request_reset()
+                return
             if self.scene=='menu' and mods & pygame.KMOD_CTRL:
                 if event.key==pygame.K_F8:
                     self.start_game();return
@@ -1968,7 +2076,11 @@ class App:
             for rect,fn in reversed(self.buttons):
                 if rect.collidepoint(pos):
                     self.assets.sound('click')
-                    fn(); break
+                    previous_scene=self.scene
+                    fn()
+                    if previous_scene=='menu' and self.scene in ('singleplayer','online','settings'):
+                        self.offer_page_guide()
+                    break
 
     def run(self,smoke_frames=None,screenshot=None):
         frames=0

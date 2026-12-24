@@ -308,8 +308,7 @@ class Tutorial:
             a.text(title,90,y+16,26)
             a.text(description,92,y+62,18,MUTED)
             if id=='opening':
-                a.button('重看開頭動畫',(950,y+27,240,48),
-                         lambda:a.start_opening(return_scene='tutorial'),accent=True)
+                a.button('重看開頭動畫',(950,y+27,240,48),a.start_opening,accent=True)
                 continue
             if id=='cards':
                 total=sum(l['group']=='cards' for l in self.lessons.values())
