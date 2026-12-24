@@ -185,7 +185,7 @@ class SlapAnimation:
             hit=k>=1; flash=clamp(1-(ms-self.crossed(i))/260) if hit and i<self.level else 0
             pygame.draw.lines(canvas,mix(INK if not hit else mix(ink,(255,255,255),.45),(255,255,255),flash),True,pts,2+round(2*flash))
             t=self.font(17).render(str(step),True,SCORE if hit else MUTED); canvas.blit(t,t.get_rect(midtop=(x+w-10,y+r.h+8)))
-        t=self.font(24).render('蓄力',True,TEXT); canvas.blit(t,t.get_rect(midright=(r.x-22,r.centery+oy)))
+        t=self.font(24).render(self.app.tr('蓄力'),True,TEXT); canvas.blit(t,t.get_rect(midright=(r.x-22,r.centery+oy)))
         t=self.font(28).render(f'{value:.1f}',True,ink if value>=40 else TEXT); canvas.blit(t,t.get_rect(midleft=(r.right+20,r.centery+oy)))
 
     def hand_pose(self,ms):
@@ -271,7 +271,8 @@ class SlapAnimation:
                 pygame.draw.polygon(canvas,PURPLE,moved(pts,3,4)); pygame.draw.polygon(canvas,ink if i%2 else self.colors[1],pts)
         if 0<=after<620:   # 狀聲字
             k=back_out(after/150)*(1-smooth((after-470)/150)); f=self.font(64+int(26*self.power))
-            body=f.render('啪！',True,SCORE); s=pygame.Surface((body.get_width()+12,body.get_height()+12),pygame.SRCALPHA); depth=f.render('啪！',True,(109,46,179))
+            label=self.app.tr('啪！')
+            body=f.render(label,True,SCORE); s=pygame.Surface((body.get_width()+12,body.get_height()+12),pygame.SRCALPHA); depth=f.render(label,True,(109,46,179))
             for d in range(7,0,-1): s.blit(depth,(d,d))
             s.blit(body,(0,0)); s=pygame.transform.rotozoom(s,10,max(.05,k)); canvas.blit(s,s.get_rect(center=(1070,262)))
 

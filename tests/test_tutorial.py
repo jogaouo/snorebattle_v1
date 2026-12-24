@@ -472,6 +472,18 @@ class TutorialTests(unittest.TestCase):
         saved=json.loads((self.root/'saves/preferences.json').read_text(encoding='utf-8'))
         self.assertEqual(saved['page_guides_seen'],['singleplayer','online','settings'])
 
+    def test_language_buttons_switch_immediately_and_persist(self):
+        app=self.app;app.set_scene('menu')
+        self.click(1150,46)
+        self.assertEqual(app.tr('單人模式'),'Single Player')
+        self.assertEqual(app.tr('巴掌剩餘 2 次'),'Slaps left: 2')
+        self.assertEqual(app.tr('夢中漣漪'),'Dream Ripple')
+        app.start_opening()
+        self.click(905,51)
+        self.assertEqual(app.tr('單人模式'),'單人模式')
+        saved=json.loads((self.root/'saves/preferences.json').read_text(encoding='utf-8'))
+        self.assertEqual(saved['language'],'zh')
+
     def test_hidden_game_reset_backs_up_settings_and_progress_and_restarts_opening(self):
         from snorebattle.pve import standard_match_settings
         app=self.app;app.set_scene('menu')
@@ -577,7 +589,7 @@ class TutorialTests(unittest.TestCase):
         self.drive(lambda step:step['kind']=='info')
         self.app.render()
         self.assertEqual(len(self.app.buttons),1)
-        self.assertEqual(self.app.buttons[0][0],pygame.Rect(970,752,250,50))
+        self.assertEqual(self.app.buttons[0][0],pygame.Rect(1020,752,200,50))
         before=t.step_index;self.click(1095,777)
         self.assertEqual(t.step_index,before+1)
 

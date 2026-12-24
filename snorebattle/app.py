@@ -16,6 +16,7 @@ from .achievements import Achievements,DEFINITIONS
 from .lab_modes import LabMenu
 from .pve import standard_match_settings
 from .tutorial import load_lessons
+from .localization import Translator
 from . import card_anim
 from .slap_anim import SlapAnimation
 from .card_visuals import (
@@ -29,7 +30,7 @@ SETTINGS_VIEW=pygame.Rect(20,100,1240,640)
 SETTINGS_RULES_Y=318
 SETTINGS_CARDS_Y=SETTINGS_RULES_Y+330
 DEFAULT_PREFERENCES={'sfx_volume':.7,'music_volume':.35,'tutorial_done':False,'tutorial_completed':[],
-                     'opening_seen':False,'page_guides_seen':[]}
+                     'opening_seen':False,'page_guides_seen':[],'language':'zh'}
 BG=(15,22,40); PANEL=(25,37,60); LINE=(53,70,98)
 TEXT=(231,238,249); MUTED=(151,169,194); CYAN=(89,216,211)
 CORAL=(255,146,124); GOLD=(247,204,113); PREVIEW=(220,159,255)
@@ -64,7 +65,6 @@ class App:
         os.environ.setdefault('SDL_VIDEO_CENTERED','1')
         desktop=pygame.display.get_desktop_sizes()[0]
         self.screen=pygame.display.set_mode(initial_window_size(desktop),pygame.RESIZABLE)
-        pygame.display.set_caption('Snore Battle｜打呼卡牌對戰 · 基礎版')
         self.canvas=pygame.Surface((WIDTH,HEIGHT))
         self.spotlight_mask,self.spotlight_glow=self.build_spotlight_surfaces()
         moon=self.load_menu_moon_asset(self.root/'assets'/'images'/'moon.png')
@@ -77,6 +77,7 @@ class App:
         self._dream_sheep_ground=self._make_dream_sheep(False)
         self._dream_sheep_jumping=self._make_dream_sheep(True)
         self.assets=Assets(root)
+        self.translator=Translator(self.root)
         self.preferences=deepcopy(DEFAULT_PREFERENCES)
         self.opening=None
         self.page_guide=None
@@ -91,6 +92,7 @@ class App:
                 self.preferences['music_volume']=max(0.0,min(1.0,volume))
             self.preferences['tutorial_done']=saved_preferences.get('tutorial_done') is True
             self.preferences['opening_seen']=saved_preferences.get('opening_seen') is True
+            if saved_preferences.get('language')=='en':self.preferences['language']='en'
             seen=saved_preferences.get('page_guides_seen',[])
             if isinstance(seen,list):
                 self.preferences['page_guides_seen']=list(dict.fromkeys(x for x in seen if isinstance(x,str)))
@@ -98,6 +100,7 @@ class App:
             if isinstance(completed,list):
                 self.preferences['tutorial_completed']=list(dict.fromkeys(x for x in completed if isinstance(x,str)))
         except (OSError,ValueError,TypeError,AttributeError): pass
+        pygame.display.set_caption(self.tr('Snore Battle｜打呼卡牌對戰 · 基礎版'))
         try:
             self.tutorial_lesson_ids=frozenset(load_lessons(self.root))
         except (OSError,ValueError,KeyError,TypeError):
@@ -177,29 +180,48 @@ class App:
         self.menu_z_spawn_at=pygame.time.get_ticks()+random.randint(600,800)
         self.viewport=pygame.Rect(0,0,WIDTH,HEIGHT)
 
+    def tr(self,text):
+        text=str(text)
+        return self.translator.english_text(text) if self.preferences['language']=='en' else text
+
+    def set_language(self,language):
+        if language==self.preferences['language']:return
+        self.preferences['language']=language
+        pygame.display.set_caption(self.tr('Snore Battle｜打呼卡牌對戰 · 基礎版'))
+        self.buttons.clear()
+        if self.opening and self.opening.guide:
+            self.opening.guide.screen=None
+        try:self.save_preferences({'language':language})
+        except (OSError,ValueError):self.notify('無法儲存語言設定。')
+
+    def draw_language_buttons(self,x=1044,y=26):
+        for i,(label,language) in enumerate((('繁中','zh'),('EN','en'))):
+            self.button(label,(x+i*83,y,76,40),lambda value=language:self.set_language(value),
+                        accent=self.preferences['language']==language)
+
+    def fitted_text(self,text,size,width,color=TEXT,*,minimum=11,bold=True):
+        text=self.tr(text)
+        font=self.assets.font(size,bold=bold)
+        while size>minimum and font.size(text)[0]>width:
+            size-=1
+            font=self.assets.font(size,bold=bold)
+        if font.size(text)[0]>width:
+            while text and font.size(text+'…')[0]>width:text=text[:-1]
+            text+='…'
+        return font.render(text,True,color)
+
     def text(self,text,x,y,size=20,color=TEXT,*,bold=True):
-        self.canvas.blit(self.assets.font(size,bold=bold).render(str(text),True,color),(x,y))
+        self.canvas.blit(self.assets.font(size,bold=bold).render(self.tr(text),True,color),(x,y))
 
     def battle_status_text(self,text,y,size,color):
-        font=self.assets.font(size,bold=True)
-        while size>10 and font.size(text)[0]>380:
-            size-=1
-            font=self.assets.font(size,bold=True)
-        if font.size(text)[0]>380:
-            while font.size(text+'…')[0]>380:
-                text=text[:-1]
-            text+='…'
-        rendered=font.render(text,True,color)
+        rendered=self.fitted_text(text,size,380,color,minimum=10)
         self.canvas.blit(rendered,rendered.get_rect(midtop=(233,y)))
 
     def wrap(self,text,x,y,width,size=18,color=TEXT,line_height=None,max_lines=20):
-        font=self.assets.font(size,bold=True)
-        line=''; lines=[]
-        for char in str(text):
-            if char=='\n' or font.size(line+char)[0]>width:
-                lines.append(line); line='' if char=='\n' else char
-            else: line+=char
-        if line: lines.append(line)
+        lines=self.description_lines(text,width,size,bold=True)
+        while len(lines)>max_lines and size>13 and self.preferences['language']=='en':
+            size-=1
+            lines=self.description_lines(text,width,size,bold=True)
         for i,line in enumerate(lines[:max_lines]):
             self.text(line,x,y+i*(line_height or size+6),size,color)
         return len(lines)*(line_height or size+6)
@@ -261,11 +283,7 @@ class App:
         if enabled and fill is not None:color=fill
         face=self.draw_arcade_button(rect,color,ink,depth,enabled and not accent and not gray)
         size=24 if rect.height>=55 else 21 if rect.height>=44 else 18
-        font=self.assets.font(size,bold=True)
-        while size>10 and font.size(label)[0]>face.width-8:
-            size-=1
-            font=self.assets.font(size,bold=True)
-        rendered=font.render(label,True,text_color)
+        rendered=self.fitted_text(label,size,max(10,face.width-12),text_color,minimum=10)
         self.canvas.blit(rendered,rendered.get_rect(center=face.center))
         self.button_texts.append((rendered.copy(),rect.copy()))
         if interactive: self.buttons.append((rect,fn))
@@ -304,9 +322,10 @@ class App:
                              (right-cut-5,y),2)
 
     def page_heading(self,label,x,y,size=34):
-        width,height=self.assets.font(size,bold=True).size(label)
-        self.draw_frame((x-18,y-10,max(260,width+44),height+20))
-        self.text(label,x,y,size,CYAN)
+        title=self.assets.font(size,bold=True).render(self.tr(label),True,CYAN)
+        frame=pygame.Rect(x-18,y-10,max(260,title.get_width()+44),title.get_height()+20)
+        self.draw_frame(frame)
+        self.canvas.blit(title,title.get_rect(center=frame.center))
 
     def draw_hand_corners(self,rect):
         for x,y,dx,dy in (
@@ -746,7 +765,7 @@ class App:
         self.page_heading('單人模式',65,43,38)
         self.text('選擇難度',68,115,23,GOLD)
         for i,(key,label) in enumerate(DIFFICULTIES.items()):
-            self.button(label if key!='expert' else '困難 · 尚未開放',(65+i*390,155,360,56),
+            self.button(label if key!='expert' else '困難 · 尚未開放',(105+i*390,155,280,56),
                         lambda k=key:self.set_pve_difficulty(k),enabled=key!='expert',accent=self.pve_difficulty==key)
         beginner=self.pve_difficulty=='beginner'
         options=[(0,'我當打呼者','電腦：打巴掌者｜'+level,
@@ -762,11 +781,11 @@ class App:
             self.text(opponent,x+25,340,21,GOLD)
             self.wrap(description,x+25,390,505,21)
             self.wrap(strategy,x+25,450,505,18,MUTED)
-            self.button('開始單人對戰',(x+25,540,505,55),lambda r=role:self.request_pve(r),accent=True)
+            self.button('開始單人對戰',(x+117,540,321,55),lambda r=role:self.request_pve(r),accent=True)
         self.button('返回主選單',(65,740,240,48),lambda:self.set_scene('menu'))
         setup='自訂牌組' if self.pve_use_custom_settings else '標準牌組'
         note='解鎖擊敗電腦的成就需使用標準牌組。'
-        note_width=self.assets.font(17,bold=True).size(note)[0]
+        note_width=self.assets.font(17,bold=True).size(self.tr(note))[0]
         self.text(note,1200-note_width,709,17,MUTED)
         self.button(f'目前使用：{setup}',(895,740,305,48),self.toggle_pve_settings)
 
@@ -806,7 +825,7 @@ class App:
         self.draw_menu_z_particles()
         self.draw_menu_title()
 
-        panel_width=round(WIDTH*.34)
+        panel_width=368
         panel_height=round(HEIGHT*.50)
         panel_rect=pygame.Rect((WIDTH-panel_width)//2,round(HEIGHT*.39),
                                panel_width,panel_height)
@@ -831,8 +850,9 @@ class App:
                          lambda:self.set_scene('settings'))
 
         hint='操作：滑鼠選牌／按鈕，滾輪捲動手牌'
-        hint_image=self.assets.font(16,bold=True).render(hint,True,MUTED)
+        hint_image=self.assets.font(16,bold=True).render(self.tr(hint),True,MUTED)
         self.canvas.blit(hint_image,hint_image.get_rect(center=(WIDTH//2,round(HEIGHT*.945))))
+        self.draw_language_buttons()
 
     @staticmethod
     def create_menu_moon_asset(path):
@@ -1330,7 +1350,7 @@ class App:
             self.draw_frame((x,y,555,122),(31,42,62) if earned else PANEL)
             self.text(name,x+22,y+15,24,GOLD if earned else TEXT)
             status='已解鎖' if earned else '未解鎖'
-            status_width=self.assets.font(17,bold=True).size(status)[0]
+            status_width=self.assets.font(17,bold=True).size(self.tr(status))[0]
             self.text(status,x+531-status_width,y+20,17,CYAN if earned else MUTED)
             self.wrap(description,x+22,y+57,511,18,MUTED,max_lines=2)
         self.button('返回',(65,765,150,48),lambda:self.set_scene('menu'))
@@ -1651,6 +1671,7 @@ class App:
         self._hand_card_rects={}
         timing=f'x = {g.x:g} / {g.stat("duration"):g}    間隔 {g.stat("interval",g.active):g}'
         deck=f'牌堆 {len(g.draw_pile)}  棄牌 {len(g.discard)}'
+        timing,deck=self.tr(timing),self.tr(deck)
         timing_x=56
         font=self.assets.font(19,bold=True)
         deck_x=max(325,timing_x+font.size(timing)[0]+28)
@@ -1705,7 +1726,7 @@ class App:
             self.draw_player_avatar(avatar_role,expression)
         color=CYAN if g.active==0 else CORAL
         self.battle_status_text(f'{ROLES[g.active]} 的回合',22,29,color)
-        self.battle_status_text(f'第 {g.turn} 回合  /  {PHASES[g.phase]}',64,18,MUTED)
+        self.battle_status_text(f'第 {g.turn} 回合  /  {self.tr(PHASES[g.phase])}',64,18,MUTED)
         self.draw_battle_score()
         self.button('主選單',(1130,25,110,42),lambda:self.set_scene('menu'))
         if self.online:self.online.banner()
@@ -1717,7 +1738,7 @@ class App:
             if self.lab_mode and self.lab_mode.kind=='replay':
                 badge.right=1235
             face=self.draw_arcade_button(badge,(45,35,53),(202,123,118),(43,27,62),False)
-            label=self.assets.font(21,bold=True).render(f'巴掌剩餘 {g.slaps_left} 次',True,CORAL)
+            label=self.fitted_text(f'巴掌剩餘 {g.slaps_left} 次',21,face.width-12,CORAL)
             self.canvas.blit(label,label.get_rect(center=face.center))
         if self.online and not self.online.my_turn():
             self.online.controls()
@@ -1758,9 +1779,6 @@ class App:
             self.draw_hand()  # 已換對手行動，但補牌動畫要畫在出牌方看得到的手牌上
         elif hidden_tutorial:
             self._card_visual_hover=None
-        elif self.lab_mode and self.lab_mode.kind in ('bot','pve') and self.lab_mode.is_bot_turn():
-            self._card_visual_hover=None
-            self.text('電腦的手牌不公開',295,540,19,MUTED)
         else:
             self.draw_hand()
         if not hidden_tutorial:self.draw_details()
@@ -1769,14 +1787,14 @@ class App:
             if g.stat('blackout',computer):
                 avatar_x=105 if computer==0 else 1175
                 hint='摸黑中...'
-                hint_width=self.assets.font(14).size(hint)[0]
+                hint_width=self.assets.font(14,bold=True).size(self.tr(hint))[0]
                 self.text(hint,avatar_x-hint_width//2,542,14,(142,213,181))
 
     def draw_opponent_waiting(self):
         self.text('對手思考中...',48,480,21,CYAN)
 
     def draw_battle_score(self):
-        score=f'巴掌 {self.game.players[1].score}  :  {self.displayed_snore_score()} 打呼'
+        score=self.tr(f'巴掌 {self.game.players[1].score}  :  {self.displayed_snore_score()} 打呼')
         size=36
         while size>18 and self.assets.font(size,bold=True).size(score)[0]>280:
             size-=1
@@ -1931,10 +1949,7 @@ class App:
                           and self.lab_mode.upcoming_uid==card.uid)
                 border=GOLD if upcoming else accent if selected else LINE
                 pygame.draw.rect(self.canvas,border,rect,3 if upcoming else 2,border_radius=14)
-                size=22
-                while size>15 and self.assets.font(size,bold=bold).size(definition['name'])[0]>100:
-                    size-=1
-                title=self.assets.font(size,bold=bold).render(definition['name'],True,TEXT)
+                title=self.fitted_text(definition['name'],22,104,minimum=13)
                 if has_card_visual(card.definition):
                     hover_elapsed=None
                     if hit_rect.collidepoint(mouse):
@@ -1998,6 +2013,26 @@ class App:
         return None
 
     def description_lines(self,text,width=193,size=19,*,bold=False):
+        text=self.tr(text)
+        if self.preferences['language']=='en':
+            font=self.assets.font(size,bold=bold)
+            lines=[]
+            for paragraph in text.split('\n'):
+                line=''
+                for word in paragraph.split():
+                    combined=f'{line} {word}' if line else word
+                    if line and font.size(combined)[0]>width:
+                        lines.append(line)
+                        line=word
+                    else:
+                        line=combined
+                    while line and font.size(line)[0]>width:
+                        end=1
+                        while end<len(line) and font.size(line[:end+1])[0]<=width:end+=1
+                        lines.append(line[:end])
+                        line=line[end:]
+                if line:lines.append(line)
+            return lines
         lines=[]; line=''
         font=self.assets.font(size,bold=bold)
         for char in text:
@@ -2010,7 +2045,7 @@ class App:
     def draw_details(self):
         panel=self.card_details_rect()
         self.panel(panel)
-        heading='卡牌說明'
+        heading=self.tr('卡牌說明')
         heading_size=20
         bold=True
         heading_width,heading_height=self.assets.font(heading_size,bold=bold).size(heading)
@@ -2022,7 +2057,11 @@ class App:
             lines=self.description_lines('點選手牌，查看完整效果。',size=21,bold=bold)
             rows.extend((line,21,MUTED) for line in lines)
         else:
-            rows.append((definition['name'],24,CATEGORIES[definition['category']]))
+            name=self.tr(definition['name'])
+            name_size=24
+            while name_size>13 and self.assets.font(name_size,bold=True).size(name)[0]>panel.width-26:
+                name_size-=1
+            rows.append((name,name_size,CATEGORIES[definition['category']]))
             lines=self.description_lines(definition['description'],bold=bold)
             self.detail_scroll=max(0,min(self.detail_scroll,max(0,len(lines)-6)))
             rows.extend((line,19,TEXT) for line in lines[self.detail_scroll:self.detail_scroll+6])
@@ -2164,7 +2203,7 @@ class App:
             top=785 if self.match_ending is not None else 7  # 結算時放在比分下方，不擋標題
             self.draw_frame((300,top,680,46))
             font=self.assets.font(18,bold=True)
-            notice=self.message
+            notice=self.tr(self.message)
             if font.size(notice)[0]>644:
                 while font.size(notice+'…')[0]>644:notice=notice[:-1]
                 notice+='…'

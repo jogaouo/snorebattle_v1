@@ -48,7 +48,7 @@ class CardAnimation:
         alpha=int(255*min(1.0,t*4,(1-t)*4))
         if alpha<=0: return
         font=self.app.assets.font(40)
-        label=font.render(self.definition['name'],True,(247,204,113))
+        label=font.render(self.app.tr(self.definition['name']),True,(247,204,113))
         layer=pygame.Surface((label.get_width()+80,label.get_height()+40),pygame.SRCALPHA)
         pygame.draw.rect(layer,(20,28,45,220),layer.get_rect(),border_radius=18)
         layer.blit(label,(40,20))

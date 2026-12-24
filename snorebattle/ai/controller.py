@@ -17,6 +17,7 @@ class ComputerController:
     def tick(self):
         app=self.app
         if not self.is_bot_turn() or app.camera_moving() or app.log_open or pygame.time.get_ticks()<self.next_action:return
+        selected,detail_scroll=app.selected,app.detail_scroll
         try:
             observation=self.observe(app.game)
             action,uid=self.agent.choose(observation)
@@ -27,4 +28,6 @@ class ComputerController:
             self.message=str(error);app.notify('電腦已停止：'+str(error))
             self.next_action=10**15
         finally:
-            self.applying=False;app.selected=None
+            self.applying=False
+            app.selected,app.detail_scroll=selected,detail_scroll
+            app.keep_hand_selection(self.human_role)

@@ -284,7 +284,7 @@ class Tutorial:
                     interval=f'{g.stat("interval",self.role):g}',duration=f'{g.stat("duration"):g}',position=f'{g.x:g}')
 
     def format_text(self,text):
-        return text.format(**self.text_context())
+        return self.app.tr(text).format(**self.text_context())
 
     def next_landing(self):
         a=self.app;g=a.game;interval=g.stat('interval',self.role)
@@ -370,7 +370,7 @@ class Tutorial:
                 a.button('返回清單',(1060,20,165,36),self.return_to_list)
             if step['kind'] in ('observe','finish'):
                 label='完成教學' if step['kind']=='finish' else '下一步'
-                rect=(970,752,250,50) if spotlight or presentation=='role_intro' else (850,475,380,46)
+                rect=(1020,752,200,50) if spotlight or presentation=='role_intro' else (995,475,235,46)
                 a.button(label,rect,self.complete if step['kind']=='finish' else self.acknowledge,enabled=self.ready(),accent=True)
         finally:self.drawing_controls=False
         if not spotlight:self.draw_focus()
@@ -388,7 +388,8 @@ class Tutorial:
         a=self.app
         header=pygame.Rect(24,7,1226,112)
         a.draw_frame(header,(22,35,58))
-        a.text(f'{self.lesson["title"]} · {self.step_index+1}/{len(self.lesson["steps"])}',48,17,22,GOLD)
+        title=a.tr(self.lesson['title'])
+        a.text(f'{title} · {self.step_index+1}/{len(self.lesson["steps"])}',48,17,22,GOLD)
         a.draw_battle_score()
         phase={'action':'行動階段','cards':'出牌階段'}.get(a.game.phase)
         if phase:a.text(phase,48,54,18,MUTED)
@@ -422,9 +423,9 @@ class Tutorial:
         bounce=round(12*math.sin(math.pi*min(1,elapsed/360)))
         a.draw_player_avatar(self.role,expression,center=(116,732-bounce))
 
-        text=message or ('示範暫停，請返回清單重試。' if self.error else self.format_text(
+        text=a.tr(message) if message else (a.tr('示範暫停，請返回清單重試。') if self.error else self.format_text(
             step.get('hint',step.get('body',''))))
-        clauses=[part.strip() for part in re.split(r'(?<=[。！？；])|\n',text) if part.strip()]
+        clauses=[part.strip() for part in re.split(r'(?<=[。！？；])|(?<=[.!?])\s+|\n',text) if part.strip()]
         if message is None and step.get('footer'):clauses.append(self.format_text(step['footer']))
         left=198
         right=948 if controls_at_bottom or not compact else 1208
@@ -432,9 +433,15 @@ class Tutorial:
         a.draw_frame(panel,PANEL)
         y=panel.top+8
         if not compact and step.get('title'):
-            a.text(step['title'],panel.left+18,y,25,GOLD)
+            title=a.fitted_text(step['title'],25,panel.width-36,GOLD)
+            a.canvas.blit(title,(panel.left+18,y))
             y+=36
         size=17 if compact else 20
+        if a.preferences['language']=='en':
+            max_rows=3 if compact else 5
+            while size>13 and sum(len(a.description_lines(clause,panel.width-36,size,bold=True))
+                                  for clause in clauses)>max_rows:
+                size-=1
         font=a.assets.font(size,bold=True)
         for index,clause in enumerate(clauses):
             progress=max(0,min(1,(elapsed+90-index*440)/230))
@@ -460,7 +467,7 @@ class Tutorial:
         # 類似得分浮字，彈起後稍留再淡出；不鎖定選牌，也不改對局狀態。
         rise=18*(1-(1-min(1,elapsed/220))**3)+8*min(1,elapsed/duration)
         alpha=round(255*min(1,(duration-elapsed)/350))
-        text=self.app.assets.font(27).render(notice['text'],True,(255,146,124))
+        text=self.app.fitted_text(notice['text'],27,680,(255,146,124))
         panel=pygame.Surface((text.get_width()+36,54),pygame.SRCALPHA)
         pygame.draw.rect(panel,(*PANEL,240),panel.get_rect(),border_radius=10)
         panel.blit(text,text.get_rect(center=panel.get_rect().center));panel.set_alpha(alpha)
@@ -694,7 +701,7 @@ class Tutorial:
         if step.get('presentation')!='story':self.draw_info_artwork(step)
         self.draw_avatar_narration()
         self.drawing_controls=True
-        try:a.button('下一步',(970,752,250,50),self.acknowledge,enabled=self.ready(),accent=True)
+        try:a.button('下一步',(1020,752,200,50),self.acknowledge,enabled=self.ready(),accent=True)
         finally:self.drawing_controls=False
 
     def draw_info_artwork(self,step):
@@ -719,7 +726,7 @@ class Tutorial:
         for top in range(inner.top,inner.bottom,12):pygame.draw.line(a.canvas,GOLD,(px,top),(px,min(top+6,inner.bottom)),1)
         pygame.draw.circle(a.canvas,GOLD,(int(px),int(py)),6)
         label='選牌後預覽：' if a.selected is not None else ''
-        text=f'{label}下次輪到你 x={x:g}  {y:+.1f}'
+        text=a.tr(f'{label}下次輪到你 x={x:g}  {y:+.1f}')
         width,height=a.assets.font(15,bold=True).size(text)
         lx=min(inner.right-width-8,max(inner.left+8,px+12));ly=max(inner.top+5,py-height-14)
         a.panel((lx-6,ly-3,width+12,height+6),(15,22,40),4);a.text(text,lx,ly,15,GOLD)
@@ -734,5 +741,5 @@ class Tutorial:
             t=t*t*(3-2*t);center=(int(310+330*t),int(660-360*t));size=(int(120-35*t),int(185-85*t))
             ghost=pygame.Surface(size,pygame.SRCALPHA);ghost.fill((*PANEL,int(220*(1-t))))
             pygame.draw.rect(ghost,(*GOLD,int(255*(1-t))),ghost.get_rect(),2,border_radius=10)
-            title=self.app.assets.font(16).render(self.animation['text'],True,GOLD);title.set_alpha(int(255*(1-t)))
+            title=self.app.fitted_text(self.animation['text'],16,size[0]-8,GOLD);title.set_alpha(int(255*(1-t)))
             ghost.blit(title,title.get_rect(center=(size[0]//2,size[1]//2)));self.app.canvas.blit(ghost,ghost.get_rect(center=center))

@@ -74,8 +74,8 @@ class Opening:
             self.line_started=now
         elif self.index==len(BEATS)-1:
             self.finale_frame=app.canvas.copy()
-            self.finale_title=(self.title_stamp(app,'打呼',105,CYAN),
-                               self.title_stamp(app,'大戰',105,CORAL),
+            self.finale_title=(self.title_stamp(app,'打呼',76 if app.preferences['language']=='en' else 105,CYAN),
+                               self.title_stamp(app,'大戰',76 if app.preferences['language']=='en' else 105,CORAL),
                                self.title_stamp(app,'一 觸即發',95,GOLD))
             self.started=now
         else:
@@ -103,7 +103,7 @@ class Opening:
         app.draw_frame(stage,ROOM_COLOR)
 
         if title:
-            title_image=app.assets.font(40,bold=True).render(title,True,GOLD)
+            title_image=app.assets.font(40,bold=True).render(app.tr(title),True,GOLD)
             title_image.set_alpha(round(255*min(1,time/360)))
             app.canvas.blit(title_image,title_image.get_rect(center=(640,218)))
         screen=app.canvas
@@ -121,7 +121,7 @@ class Opening:
             app.draw_frame((210,663,860,103))
             app.text(speaker,234,680,19,CYAN if speaker=='打呼者' else CORAL)
             reveal=max(0,min(1,(dialogue_time-TEXT_DELAY_MS)/TEXT_FADE_MS))
-            subtitle=app.assets.font(25,bold=True).render(line,True,(232,240,251))
+            subtitle=app.fitted_text(line,25,620,(232,240,251))
             if 0<reveal<1:
                 scale=.84+.16*reveal+.18*math.sin(math.pi*reveal)
                 subtitle=pygame.transform.rotozoom(subtitle,0,scale)
@@ -130,11 +130,13 @@ class Opening:
             if dialogue_time>=TEXT_DELAY_MS+TEXT_FADE_MS:
                 app.button('繼續',(916,695,130,47),lambda:self.advance(app),accent=True)
         app.button('略過開頭',(1060,30,170,44),app.finish_opening)
+        app.draw_language_buttons(875,30)
         if index==0 and time<1050:
             app.translucent_rect(app.canvas.get_rect(),(0,0,0),round(255*(1-time/1050)))
 
     @staticmethod
     def title_stamp(app,text,size,color):
+        text=app.tr(text)
         font=app.assets.font(size,bold=True)
         face=font.render(text,True,color)
         shadow=font.render(text,True,(57,27,78))
@@ -289,7 +291,7 @@ class Opening:
 
         if index==3:
             for x,caption,ink in ((330,'打呼',CYAN),(950,'巴掌',CORAL)):
-                picture=app.assets.font(27,bold=True).render(caption,True,ink)
+                picture=app.assets.font(27,bold=True).render(app.tr(caption),True,ink)
                 app.canvas.blit(picture,picture.get_rect(center=(x,595)))
 
     def draw_snore_burst(self,app,time):

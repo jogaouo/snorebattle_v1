@@ -150,10 +150,19 @@ class Online:
         a.text(label,rect.x,rect.y-32,21)
         a.draw_arcade_button(rect,PANEL,CYAN if self.focus==name else MUTED,(42,32,65),False)
         value=getattr(self,name)
-        if self.focus==name and self.select_all:
-            width=a.assets.font(23,bold=True).size(value)[0]
-            a.panel((rect.x+10,rect.y+9,width+8,36),(48,100,108),3)
-        a.text(value+('|' if self.focus==name and pygame.time.get_ticks()%1000<500 else ''),rect.x+14,rect.y+13,23)
+        focused=self.focus==name
+        caret='|' if focused and pygame.time.get_ticks()%1000<500 else ''
+        image=a.assets.font(23,bold=True).render(value+caret,True,TEXT)
+        field=pygame.Rect(rect.x+12,rect.y+7,rect.width-26,rect.height-19)
+        previous=a.canvas.get_clip()
+        try:
+            a.canvas.set_clip(previous.clip(field))
+            if focused and self.select_all:
+                a.panel((field.x,rect.y+9,min(field.width,image.get_width()+8),36),(48,100,108),3)
+            x=max(0,image.get_width()-field.width+4) if focused and not self.select_all else 0
+            a.canvas.blit(image,(field.x+2-x,rect.y+13))
+        finally:
+            a.canvas.set_clip(previous)
         a.buttons.append((rect,lambda n=name:self._focus(n)))
 
     def handle(self,event):
@@ -190,9 +199,9 @@ class Online:
         a=self.app
         a.page_heading('連線對戰',65,43,38)
         if self.page=='home':
-            a.button('建立房間',(65,130,270,52),lambda:self._set('page','host'),accent=True)
-            a.button('手動加入',(355,130,270,52),lambda:self._set('page','join'))
-            a.button('重新搜尋',(965,130,250,52),self.refresh_rooms)
+            a.button('建立房間',(65,130,195,52),lambda:self._set('page','host'),accent=True)
+            a.button('手動加入',(280,130,195,52),lambda:self._set('page','join'))
+            a.button('重新搜尋',(1020,130,195,52),self.refresh_rooms)
             a.text('同網路可加入的房間',65,220,26,GOLD)
             rooms=self.browser.listing() if self.browser else []
             last_page=((len(rooms)-1)//4)*4 if rooms else 0

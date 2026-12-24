@@ -68,20 +68,24 @@ class PvETests(unittest.TestCase):
         self.app.lab_menu.profiles(1)
         self.assertTrue(any(path.name=='tight_0.json' for label,path in self.app.lab_menu.entries))
 
-    def test_computer_turn_blocks_manual_actions_hides_hand_and_obeys_human_blackout(self):
+    def test_computer_turn_blocks_manual_actions_shows_player_hand_and_obeys_blackout(self):
         self.app.start_pve(1);mode=self.app.lab_mode;game=self.app.game
         self.assertTrue(mode.is_bot_turn())
         revision=game.revision;self.app.command('to_cards')
         self.assertEqual(game.revision,revision)
+        card=game.players[1].hand[0]
+        self.app.select_hand(card.uid,0)
         first_action=mode.next_action
         with patch('pygame.time.get_ticks',return_value=first_action-1):
             mode.tick();self.assertEqual(game.revision,revision)
         with patch('pygame.time.get_ticks',return_value=first_action):
             mode.tick();self.assertGreater(game.revision,revision)
         self.assertEqual(mode.next_action,first_action+1450)
-        self.assertIsNone(self.app.selected)
+        self.assertEqual(self.app.selected,card.uid)
         mode.next_action=10**15
-        with patch.object(self.app,'draw_hand') as hand:self.app.render();hand.assert_not_called()
+        self.app.render()
+        self.assertEqual(set(self.app._hand_card_rects),{card.uid for card in game.players[1].hand})
+        self.assertEqual(self.app.selected_details()['id'],card.definition)
         game.apply_effect(dict(kind='preview',amount=50,target='self'))
         game.apply_effect(dict(kind='blackout',duration=6,target='opponent'))
         self.assertEqual(self.app.view_player(),1)

@@ -251,17 +251,17 @@ class UITests(unittest.TestCase):
             app.render()
         self.assertEqual(tuple(app.canvas.get_at((640,0)))[:3],MENU_BG_TOP)
         self.assertEqual(tuple(app.canvas.get_at((640,HEIGHT-1)))[:3],MENU_BG_BOTTOM)
-        self.assertEqual(tuple(app.canvas.get_at((430,420)))[:3],(15,23,42))
-        self.assertEqual(tuple(app.canvas.get_at((480,380)))[:3],(39,194,170))
-        self.assertEqual(tuple(app.canvas.get_at((480,460)))[:3],(39,194,170))
-        self.assertEqual(tuple(app.canvas.get_at((480,538)))[:3],(39,194,170))
+        self.assertEqual(tuple(app.canvas.get_at((463,420)))[:3],(15,23,42))
+        self.assertEqual(tuple(app.canvas.get_at((510,380)))[:3],(39,194,170))
+        self.assertEqual(tuple(app.canvas.get_at((510,460)))[:3],(39,194,170))
+        self.assertEqual(tuple(app.canvas.get_at((510,538)))[:3],(39,194,170))
         self.assertEqual([fn for _,fn in app.buttons[:3]],
                          [app.request_start_game,app.request_online,app.start_tutorial])
         app.preferences['tutorial_completed']=list(app.tutorial_lesson_ids)
         with patch.object(app,'mouse',return_value=(-1,-1)):
             app.render()
-        self.assertEqual(tuple(app.canvas.get_at((480,460)))[:3],(39,194,170))
-        self.assertEqual(tuple(app.canvas.get_at((480,538)))[:3],(53,62,82))
+        self.assertEqual(tuple(app.canvas.get_at((510,460)))[:3],(39,194,170))
+        self.assertEqual(tuple(app.canvas.get_at((510,538)))[:3],(53,62,82))
         app.scene='settings'
         app.render()
         self.assertEqual(tuple(app.canvas.get_at((640,0)))[:3],MENU_BG_TOP)
@@ -365,10 +365,10 @@ class UITests(unittest.TestCase):
         app.menu_z_spawn_at=10**9
         with patch.object(app,'mouse',return_value=(-1,-1)):
             app.render()
-        self.assertEqual(len(app.buttons),5)
-        self.assertEqual([rect.y for rect,_ in app.buttons],[354,432,510,588,666])
-        self.assertTrue(all(rect.x==454 and rect.width==371 and rect.height==56
-                            for rect,_ in app.buttons))
+        self.assertEqual(len(app.buttons),7)
+        self.assertEqual([rect.y for rect,_ in app.buttons],[354,432,510,588,666,26,26])
+        self.assertTrue(all(rect.x==488 and rect.width==304 and rect.height==56
+                            for rect,_ in app.buttons[:5]))
 
     def test_moon_asset_is_generated_and_black_background_is_removed(self):
         import tempfile

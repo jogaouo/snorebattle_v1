@@ -21,6 +21,7 @@ def active(notice):
 
 
 def draw(app,title,subtitle,start,duration_ms=TURN_MS,color=GOLD):
+    title,subtitle=app.tr(title),app.tr(subtitle)
     elapsed=pygame.time.get_ticks()-start
     if not 0<=elapsed<duration_ms:return
     t=elapsed/duration_ms

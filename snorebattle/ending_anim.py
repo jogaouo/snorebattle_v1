@@ -529,7 +529,10 @@ class ResultScene(ExamScene):
             if mark=='100': return   # 拿在手上的考卷不用膠帶
             pygame.draw.polygon(s,(247,204,113),up([(50,6),(104,2),(108,28),(54,32)]))   # 膠帶
         out=layer((w0+20,h0+32),paint,3)
-        t=self.font(20).render('期末上機考',True,(52,58,84)); out.blit(t,(18,36))
+        size=20
+        while size>10 and self.font(size).size('期末上機考')[0]>w0-26:size-=1
+        t=self.font(size).render('期末上機考',True,(52,58,84))
+        out.blit(t,t.get_rect(midtop=(w0//2+5,36)))
         return out
 
     def _make_score(self,scores):

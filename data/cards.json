@@ -246,7 +246,7 @@
     "id": "silence",
     "name": "安靜一點！",
     "category": "特殊",
-    "description": "依據自己剩餘手牌封鎖對手所有同名牌，再下一回合將被封鎖的牌棄掉",
+    "description": "依據自己剩餘手牌封鎖對手所有同名牌，被封鎖的牌再隔一回合後會被棄掉",
     "copies": 2,
     "effects": [
       {

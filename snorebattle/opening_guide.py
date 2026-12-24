@@ -51,8 +51,9 @@ class OpeningGuide:
             app.text(title,885,582,26,GOLD)
             app.wrap(description,885,627,340,21,line_height=27,max_lines=4)
             label='完成導覽' if self.step==len(STEPS)-1 else '下一個'
-            app.button(label,(1002,746,201,48),lambda:self.advance(app),accent=True)
+            app.button(label,(1043,746,160,48),lambda:self.advance(app),accent=True)
         app.button('略過導覽',(1034,74,192,42),app.finish_opening)
+        app.draw_language_buttons()
 
     def draw_entrance(self,app,elapsed):
         app.canvas.fill((8,10,23))

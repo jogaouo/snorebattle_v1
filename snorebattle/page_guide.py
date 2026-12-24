@@ -8,14 +8,14 @@ from .app import SETTINGS_CARDS_Y, SETTINGS_RULES_Y, SETTINGS_VIEW
 
 GUIDES={
     'singleplayer':(
-        ((65,155,1140,56),'簡單／中等／困難','先選難度。簡單適合熟悉規則，中等開始跟你搶落點，困難就試試看誰能把下一手想得更遠！'),
+        ((105,155,1060,56),'簡單／中等／困難','先選難度。簡單適合熟悉規則，中等開始跟你搶落點，困難就試試看誰能把下一手想得更遠！'),
         ((895,740,305,48),'標準牌組／自訂牌組','標準牌組用固定的對局數值和卡牌張數。自訂牌組就用你在設定裡調好的那一套。'),
     ),
     'online':(
-        ((65,130,270,52),'建立房間','想當房主就按這裡。選好角色後，等同個網路上的朋友加入。'),
+        ((65,130,195,52),'建立房間','想當房主就按這裡。選好角色後，等同個網路上的朋友加入。'),
         ((65,216,1150,118),'同網路可加入的房間','如果朋友先開房，這裡會列出可加入的房間。看到他的房名就點進去。'),
-        ((965,130,250,52),'重新搜尋','朋友開好房後，可以按這顆刷新房間列表。'),
-        ((355,130,270,52),'手動加入','手上有朋友給你的主機位址和房間密碼？也能走這個入口加入。'),
+        ((1020,130,195,52),'重新搜尋','朋友開好房後，可以按這顆刷新房間列表。'),
+        ((280,130,195,52),'手動加入','手上有朋友給你的主機位址和房間密碼？也能走這個入口加入。'),
     ),
     'settings':(
         ((40,0,1175,270),'音量','覺得我打呼太吵？這裡可以分開調音效跟背景音樂。'),
@@ -52,14 +52,14 @@ class PageGuide:
         if self.page=='settings' and self.index<len(self.steps)-1:
             target.move_ip(0,SETTINGS_VIEW.top-app.settings_scroll)
             target=target.clip(SETTINGS_VIEW)
-        focus=target.inflate(10,10).clip(app.canvas.get_rect())
-        lit=app.canvas.subsurface(focus).copy()
+        focus=target.inflate(10,10).clip(app.canvas.get_rect()) if target else None
+        lit=app.canvas.subsurface(focus).copy() if focus else None
         app.buttons.clear()
         app.translucent_rect(app.canvas.get_rect(),(4,7,16),192)
-        app.canvas.blit(lit,focus)
+        if focus:app.canvas.blit(lit,focus)
         elapsed=pygame.time.get_ticks()-self.started
         glow=round(18*math.sin(elapsed/155))
-        pygame.draw.rect(app.canvas,(255,221+glow,148),focus,3,border_radius=10)
+        if focus:pygame.draw.rect(app.canvas,(255,221+glow,148),focus,3,border_radius=10)
 
         bob=round(14*math.sin(math.pi*min(1,elapsed/420)))
         expression=('snorer_idle','mischief','cards','snorer_idle','score')[self.index]
@@ -69,6 +69,6 @@ class PageGuide:
         app.text(f'打呼者  {self.index+1}/{len(self.steps)}',231,y+13,16,(89,216,211))
         app.text(title,231,y+39,26,(255,232,154))
         app.wrap(line,231,y+84,729,21,line_height=26,max_lines=2)
-        app.button('略過',(1006,y+28,196,42),app.finish_page_guide)
+        app.button('略過',(1056,y+28,146,42),app.finish_page_guide)
         label='完成導覽' if self.index+1==len(self.steps) else '下一個'
-        app.button(label,(1006,y+99,196,47),lambda:self.advance(app),accent=True)
+        app.button(label,(1056,y+99,146,47),lambda:self.advance(app),accent=True)

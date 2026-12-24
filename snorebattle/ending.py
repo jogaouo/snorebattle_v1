@@ -12,16 +12,19 @@ FACE_FONT = Path('C:/Windows/Fonts/msyh.ttc')  # 正黑體缺「д」，會顯�
 class EndingFont:
     """結算動畫用的粗體字型；含「д」的顏文字改用有這個字的字型。"""
 
-    def __init__(self, assets, size):
-        self.main = self.face = assets.font(size, bold=True)
+    def __init__(self, app, size):
+        self.translate=app.tr
+        self.main = self.face = app.assets.font(size, bold=True)
         if FACE_FONT.exists():
             self.face = pygame.font.Font(str(FACE_FONT), size)
             self.face.set_bold(True)
 
     def render(self, text, antialias, color):
+        text=self.translate(text)
         return (self.face if 'д' in text else self.main).render(text, antialias, color)
 
     def size(self, text):
+        text=self.translate(text)
         return (self.face if 'д' in text else self.main).size(text)
 
 
@@ -34,7 +37,7 @@ class MatchEnding:
 
         def font(size):
             if size not in fonts:
-                fonts[size] = EndingFont(app.assets, size)
+                fonts[size] = EndingFont(app, size)
             return fonts[size]
 
         self.animation = EndingAnimation(
