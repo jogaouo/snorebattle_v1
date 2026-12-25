@@ -18,12 +18,18 @@ def bot_modules(app):
     from .ai.expert import ExpertPolicy,load_expert,observe
     from .ai.environment import stable_seed
     from .ai.search import SearchPolicy,load_search
+    from .ai.distilled import DistilledPolicy,load_distilled
+    from .ai.formula import FormulaPolicy,load_formula
     def load(path):
         data=json.loads(Path(path).read_text(encoding='utf-8-sig'))
         if data.get('kind')=='search':return load_search(path)
+        if data.get('kind')=='distilled':return load_distilled(path)
+        if data.get('kind')=='formula':return load_formula(path)
         return load_expert(path) if data.get('kind')=='expert' else load_profile(path)
     def policy(data,seed=0):
         if data.get('kind')=='search':return SearchPolicy(data,seed)
+        if data.get('kind')=='distilled':return DistilledPolicy(data,seed)
+        if data.get('kind')=='formula':return FormulaPolicy(data,seed)
         return ExpertPolicy(data,seed) if data.get('kind')=='expert' else Policy(data,seed)
     return policy,load,observe,stable_seed
 
@@ -46,12 +52,19 @@ class BotMode(ComputerController):
         self.app=app;self.human_role=int(human_role)
         self.profile_path=Path(profile_path)
         self.profile=load_profile(profile_path)
+        if self.profile.get('kind')=='formula':
+            from .ai.formula import FormulaObserver
+            options=self.profile['formula'];self.observe=FormulaObserver(options['horizon'],options['discount'])
         if self.profile.get('kind')=='search':
             self.profile=deepcopy(self.profile)
             budget=self.profile['search'].get('max_seconds',0)
             self.profile['search']['max_seconds']=min(.35,budget) if budget>0 else .35
             from .ai.search import observe as search_observe
             self.observe=search_observe
+            if self.profile.get('wave_model')=='public_formula':
+                from .ai.search import FormulaSearchObserver
+                options=self.profile['rollouts'][self.profile['role']].get('formula',{})
+                self.observe=FormulaSearchObserver(options.get('horizon',24),options.get('discount',.88))
         if self.profile['role']==self.human_role: raise ValueError('請選擇另一角色的策略')
         game=Game(app.config,app.catalog,seed=random.SystemRandom().randrange(2**32))
         super().__init__(app,human_role,Policy(self.profile,stable_seed(game.seed,self.profile['role'])),self.observe)
@@ -63,6 +76,8 @@ class BotMode(ComputerController):
         self.recorder.data['commands'][-1]['decision']=self.agent.last_reason if player!=self.human_role else '人類操作'
         if player!=self.human_role and getattr(self.agent,'last_search',None):
             self.recorder.data['commands'][-1]['search']=deepcopy(self.agent.last_search)
+        if player!=self.human_role and getattr(self.agent,'last_formula',None):
+            self.recorder.data['commands'][-1]['formula']=deepcopy(self.agent.last_formula)
         super().after_command(player,action,uid)
         if self.app.game.phase=='ended': self.save()
     def save(self):

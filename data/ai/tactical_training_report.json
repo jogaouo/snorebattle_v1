@@ -1,0 +1,530 @@
+{
+  "status": "experimental_not_promoted",
+  "run": "expert-tactics-20261225-015114-376587",
+  "models": [
+    "expert_tactics_snorer_v1",
+    "expert_tactics_slapper_v1",
+    "expert_tactics_snorer_filter_v1"
+  ],
+  "qualified": [
+    true,
+    false
+  ],
+  "action_summary": [
+    {
+      "role": 0,
+      "opponent": "medium",
+      "variant": "medium",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.8,
+      "actions": {
+        "to_cards": 2060,
+        "discard": 498,
+        "score": 753,
+        "play": 1557,
+        "action_exchange": 9,
+        "skip": 5
+      },
+      "errors": 0
+    },
+    {
+      "role": 0,
+      "opponent": "medium",
+      "variant": "legacy_expert",
+      "games": 100,
+      "completed": 99,
+      "win_rate": 0.6262626262626263,
+      "actions": {
+        "to_cards": 3593,
+        "discard": 670,
+        "score": 1869,
+        "play": 2923
+      },
+      "errors": 1
+    },
+    {
+      "role": 0,
+      "opponent": "medium",
+      "variant": "user_default",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.88,
+      "actions": {
+        "to_cards": 2583,
+        "play": 1881,
+        "discard": 702,
+        "action_exchange": 306,
+        "score": 780
+      },
+      "errors": 0
+    },
+    {
+      "role": 0,
+      "opponent": "medium",
+      "variant": "selected",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.94,
+      "actions": {
+        "to_cards": 2149,
+        "play": 1871,
+        "discard": 274,
+        "score": 888,
+        "skip": 4
+      },
+      "errors": 0
+    },
+    {
+      "role": 0,
+      "opponent": "expert",
+      "variant": "medium",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.73,
+      "actions": {
+        "to_cards": 2185,
+        "discard": 491,
+        "score": 854,
+        "play": 1692,
+        "action_exchange": 13,
+        "skip": 2
+      },
+      "errors": 0
+    },
+    {
+      "role": 0,
+      "opponent": "expert",
+      "variant": "legacy_expert",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.43,
+      "actions": {
+        "to_cards": 4929,
+        "discard": 680,
+        "score": 2581,
+        "play": 4248,
+        "skip": 1
+      },
+      "errors": 0
+    },
+    {
+      "role": 0,
+      "opponent": "expert",
+      "variant": "user_default",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.84,
+      "actions": {
+        "to_cards": 3089,
+        "discard": 830,
+        "action_exchange": 382,
+        "play": 2259,
+        "score": 1051
+      },
+      "errors": 0
+    },
+    {
+      "role": 0,
+      "opponent": "expert",
+      "variant": "selected",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.79,
+      "actions": {
+        "to_cards": 2801,
+        "play": 2433,
+        "score": 1278,
+        "discard": 345,
+        "skip": 23
+      },
+      "errors": 0
+    },
+    {
+      "role": 1,
+      "opponent": "medium",
+      "variant": "medium",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.13,
+      "actions": {
+        "to_cards": 1924,
+        "play": 1627,
+        "discard": 295,
+        "slap": 68,
+        "skip": 2
+      },
+      "errors": 0
+    },
+    {
+      "role": 1,
+      "opponent": "medium",
+      "variant": "legacy_expert",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.28,
+      "actions": {
+        "to_cards": 2067,
+        "play": 1664,
+        "discard": 403,
+        "slap": 86
+      },
+      "errors": 0
+    },
+    {
+      "role": 1,
+      "opponent": "medium",
+      "variant": "user_default",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.28,
+      "actions": {
+        "to_cards": 2288,
+        "play": 1791,
+        "discard": 497,
+        "slap": 85
+      },
+      "errors": 0
+    },
+    {
+      "role": 1,
+      "opponent": "medium",
+      "variant": "selected",
+      "games": 100,
+      "completed": 100,
+      "win_rate": 0.41,
+      "actions": {
+        "to_cards": 2197,
+        "play": 1777,
+        "discard": 420,
+        "slap": 100
+      },
+      "errors": 0
+    },
+    {
+      "role": 1,
+      "opponent": "expert",
+      "variant": "medium",
+      "games": 100,
+      "completed": 97,
+      "win_rate": 0.41237113402061853,
+      "actions": {
+        "to_cards": 4268,
+        "play": 3358,
+        "discard": 903,
+        "slap": 83,
+        "skip": 6
+      },
+      "errors": 3
+    },
+    {
+      "role": 1,
+      "opponent": "expert",
+      "variant": "legacy_expert",
+      "games": 100,
+      "completed": 97,
+      "win_rate": 0.5463917525773195,
+      "actions": {
+        "to_cards": 5617,
+        "play": 4818,
+        "discard": 798,
+        "slap": 128
+      },
+      "errors": 3
+    },
+    {
+      "role": 1,
+      "opponent": "expert",
+      "variant": "user_default",
+      "games": 100,
+      "completed": 97,
+      "win_rate": 0.711340206185567,
+      "actions": {
+        "to_cards": 6080,
+        "play": 5226,
+        "discard": 852,
+        "slap": 140
+      },
+      "errors": 3
+    },
+    {
+      "role": 1,
+      "opponent": "expert",
+      "variant": "selected",
+      "games": 100,
+      "completed": 98,
+      "win_rate": 0.7448979591836735,
+      "actions": {
+        "to_cards": 5520,
+        "play": 4930,
+        "discard": 590,
+        "slap": 144
+      },
+      "errors": 2
+    }
+  ],
+  "summary": [
+    {
+      "games": 99,
+      "candidate_win_rate": 0.8787878787878788,
+      "control_win_rate": 0.6262626262626263,
+      "improvement": 0.25252525252525254,
+      "paired_bootstrap_95": [
+        0.12121212121212122,
+        0.37373737373737376
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 0,
+      "opponent": "medium",
+      "candidate": "user_default",
+      "control": "legacy_expert",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 1,
+      "candidate_incomplete": 0,
+      "control_incomplete": 1
+    },
+    {
+      "games": 100,
+      "candidate_win_rate": 0.94,
+      "control_win_rate": 0.8,
+      "improvement": 0.14,
+      "paired_bootstrap_95": [
+        0.04,
+        0.24
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 0,
+      "opponent": "medium",
+      "candidate": "selected",
+      "control": "medium",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 0,
+      "candidate_incomplete": 0,
+      "control_incomplete": 0
+    },
+    {
+      "games": 99,
+      "candidate_win_rate": 0.9393939393939394,
+      "control_win_rate": 0.6262626262626263,
+      "improvement": 0.31313131313131315,
+      "paired_bootstrap_95": [
+        0.21212121212121213,
+        0.41414141414141414
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 0,
+      "opponent": "medium",
+      "candidate": "selected",
+      "control": "legacy_expert",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 1,
+      "candidate_incomplete": 0,
+      "control_incomplete": 1
+    },
+    {
+      "games": 100,
+      "candidate_win_rate": 0.84,
+      "control_win_rate": 0.43,
+      "improvement": 0.41,
+      "paired_bootstrap_95": [
+        0.26,
+        0.54
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 0,
+      "opponent": "expert",
+      "candidate": "user_default",
+      "control": "legacy_expert",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 0,
+      "candidate_incomplete": 0,
+      "control_incomplete": 0
+    },
+    {
+      "games": 100,
+      "candidate_win_rate": 0.79,
+      "control_win_rate": 0.73,
+      "improvement": 0.06,
+      "paired_bootstrap_95": [
+        -0.06,
+        0.18
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 0,
+      "opponent": "expert",
+      "candidate": "selected",
+      "control": "medium",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 0,
+      "candidate_incomplete": 0,
+      "control_incomplete": 0
+    },
+    {
+      "games": 100,
+      "candidate_win_rate": 0.79,
+      "control_win_rate": 0.43,
+      "improvement": 0.36,
+      "paired_bootstrap_95": [
+        0.24,
+        0.47
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 0,
+      "opponent": "expert",
+      "candidate": "selected",
+      "control": "legacy_expert",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 0,
+      "candidate_incomplete": 0,
+      "control_incomplete": 0
+    },
+    {
+      "games": 100,
+      "candidate_win_rate": 0.28,
+      "control_win_rate": 0.28,
+      "improvement": 0.0,
+      "paired_bootstrap_95": [
+        -0.12,
+        0.12
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "opponent": "medium",
+      "candidate": "user_default",
+      "control": "legacy_expert",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 0,
+      "candidate_incomplete": 0,
+      "control_incomplete": 0
+    },
+    {
+      "games": 100,
+      "candidate_win_rate": 0.41,
+      "control_win_rate": 0.13,
+      "improvement": 0.28,
+      "paired_bootstrap_95": [
+        0.17,
+        0.38
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "opponent": "medium",
+      "candidate": "selected",
+      "control": "medium",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 0,
+      "candidate_incomplete": 0,
+      "control_incomplete": 0
+    },
+    {
+      "games": 100,
+      "candidate_win_rate": 0.41,
+      "control_win_rate": 0.28,
+      "improvement": 0.13,
+      "paired_bootstrap_95": [
+        0.0,
+        0.25
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "opponent": "medium",
+      "candidate": "selected",
+      "control": "legacy_expert",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 0,
+      "candidate_incomplete": 0,
+      "control_incomplete": 0
+    },
+    {
+      "games": 94,
+      "candidate_win_rate": 0.7021276595744681,
+      "control_win_rate": 0.5531914893617021,
+      "improvement": 0.14893617021276595,
+      "paired_bootstrap_95": [
+        0.02127659574468085,
+        0.26595744680851063
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "opponent": "expert",
+      "candidate": "user_default",
+      "control": "legacy_expert",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 6,
+      "candidate_incomplete": 3,
+      "control_incomplete": 3
+    },
+    {
+      "games": 95,
+      "candidate_win_rate": 0.7368421052631579,
+      "control_win_rate": 0.4105263157894737,
+      "improvement": 0.3263157894736842,
+      "paired_bootstrap_95": [
+        0.18947368421052632,
+        0.45263157894736844
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "opponent": "expert",
+      "candidate": "selected",
+      "control": "medium",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 5,
+      "candidate_incomplete": 2,
+      "control_incomplete": 3
+    },
+    {
+      "games": 95,
+      "candidate_win_rate": 0.7368421052631579,
+      "control_win_rate": 0.5473684210526316,
+      "improvement": 0.18947368421052632,
+      "paired_bootstrap_95": [
+        0.08421052631578947,
+        0.29473684210526313
+      ],
+      "errors": 0,
+      "control_errors": 0,
+      "role": 1,
+      "opponent": "expert",
+      "candidate": "selected",
+      "control": "legacy_expert",
+      "attempted": 100,
+      "excluded_incomplete_pairs": 5,
+      "candidate_incomplete": 2,
+      "control_incomplete": 3
+    }
+  ],
+  "total_verified_replays": 2420,
+  "censored": 17,
+  "selfplay": {
+    "games": 100,
+    "completed": 100,
+    "snorer_wins": 76,
+    "slapper_wins": 24,
+    "timing_choices": [
+      {
+        "ahead_shorten": 246,
+        "ahead_extend": 63,
+        "behind_extend": 53,
+        "behind_shorten": 1
+      },
+      {
+        "behind_extend": 256,
+        "behind_shorten": 1,
+        "ahead_shorten": 62,
+        "ahead_extend": 6
+      }
+    ]
+  }
+}

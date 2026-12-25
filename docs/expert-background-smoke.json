@@ -1,0 +1,10 @@
+{
+  "frames": 227,
+  "elapsed_seconds": 5.141145400004461,
+  "max_render_seconds": 0.04087009991053492,
+  "commands": 4,
+  "turn_budget": 5,
+  "worker_trace_elapsed": 5.000647900043987,
+  "replay_verified": true,
+  "worker_closed": true
+}

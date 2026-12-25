@@ -1,0 +1,22 @@
+[
+  {
+    "human_role": 0,
+    "frames": 46,
+    "seconds": 1.609506999999212,
+    "max_frame_seconds": 0.052956300000005285,
+    "active": 0,
+    "message": "",
+    "decision": "經濟策略v2：前期投資手牌、視野與攻勢；5秒配對搜尋：0次／0輪，策略保底：配對證據不足；選play pocket",
+    "search_strategy": "前期投資手牌、視野與攻勢"
+  },
+  {
+    "human_role": 1,
+    "frames": 145,
+    "seconds": 5.20230249999986,
+    "max_frame_seconds": 0.05791010000029928,
+    "active": 1,
+    "message": "",
+    "decision": "經濟策略v2：濾牌累積落點收入；5秒配對搜尋：44次／23輪，策略保底：配對證據不足；選discard period",
+    "search_strategy": "濾牌累積落點收入"
+  }
+]

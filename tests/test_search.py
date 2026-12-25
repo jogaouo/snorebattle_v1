@@ -127,6 +127,26 @@ class SearchTests(unittest.TestCase):
         g=Game(self.config,self.catalog,seed=1);o=observe(g)
         p=SearchPolicy(search_profile(),1);self.assertEqual(p.choose(o),('to_cards',None))
         self.assertEqual(p.last_search['iterations'],0);self.assertTrue(p.last_search['forced'])
+    def test_updated_slapper_search_preserves_critical_card_and_bonus_rules(self):
+        g=self.game();g.active=1;g.phase='cards';g.config['preview']=.1
+        cards=g.players[0].hand+g.players[1].hand+g.draw_pile
+        own=[next(c for c in cards if c.definition==id) for id in ('bonus','swell','invert','stagnation')]
+        g.players[1].hand=own;g.players[0].hand=[];g.draw_pile=[c for c in cards if c not in own]
+        p=search_profile(1);p['persistent_fallback']=True
+        p['rollouts'][1].update(kind='expert',tactics={'slap_setup':1})
+        agent=SearchPolicy(p,11);move=agent.choose(observe(g))
+        self.assertNotEqual(move[0],'play')
+        self.assertFalse(any(action=='play' for action,id in agent.last_search['actions']))
+        self.assertEqual(len(agent.last_search['filtered_actions']),4)
+        self.assertFalse(agent.last_search['errors'])
+    def test_optional_fallback_retains_public_observation_between_decisions(self):
+        g=self.game();data=search_profile();data['persistent_fallback']=True
+        agent=SearchPolicy(data,11);original=agent.fallback
+        agent.choose(observe(g));g.players[1].score=20;g.x+=1
+        agent.choose(observe(g))
+        self.assertIs(agent.fallback,original)
+        self.assertEqual(agent.fallback.last_opponent_score,20)
+        self.assertIsNotNone(agent.fallback.recent_opponent_rate)
     def test_profile_rejects_invalid_budget_and_model(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'x.json'

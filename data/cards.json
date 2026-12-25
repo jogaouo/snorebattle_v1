@@ -74,7 +74,7 @@
     "id": "period",
     "name": "急促呼吸",
     "category": "波形",
-    "description": "改變週期，落點為正讓波形變密；為負變疏",
+    "description": "改變週期，落點為正(非負)讓波形變密；為負變疏",
     "copies": 2,
     "effects": [
       {
@@ -151,7 +151,7 @@
     "id": "fast",
     "name": "慢一拍",
     "category": "功能",
-    "description": "落點間隔減少0.5秒",
+    "description": "落點間隔減少0.5秒(最低0.5)",
     "copies": 2,
     "effects": [
       {
@@ -211,7 +211,7 @@
     "id": "shuffle",
     "name": "夢境重整",
     "category": "功能",
-    "description": "落點為正重整手牌；為負手牌上限+1",
+    "description": "落點為正(非負)重整手牌；為負手牌上限+1",
     "copies": 2,
     "effects": [
       {

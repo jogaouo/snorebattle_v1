@@ -11,6 +11,7 @@ DEFINITIONS = {
     'win_beginner_slapper': ('安睡一晚', '在簡單難度擊敗打巴掌者。'),
     'win_medium_snorer': ('今晚別想睡', '在中等難度擊敗打呼者。'),
     'win_medium_slapper': ('雷打不醒', '在中等難度擊敗打巴掌者。'),
+    'win_expert_slapper': ('夢境掌控者', '在困難難度擊敗打巴掌者。'),
 }
 
 class Achievements:

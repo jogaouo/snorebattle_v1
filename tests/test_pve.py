@@ -30,7 +30,7 @@ class PvETests(unittest.TestCase):
         self.app=App(self.root);self.app.preferences['tutorial_done']=True
 
     def tearDown(self):
-        self.time.stop();pygame.quit();self.temp.cleanup()
+        self.app.stop_computer();self.time.stop();pygame.quit();self.temp.cleanup()
 
     def test_public_menu_only_exposes_singleplayer_and_roles_match_frozen_profiles(self):
         labels=[];original=self.app.menu_button
@@ -38,10 +38,12 @@ class PvETests(unittest.TestCase):
         with patch.object(self.app,'menu_button',side_effect=capture):self.app.render()
         self.assertIn('單人模式',labels)
         self.assertNotIn('開始遊戲',labels);self.assertNotIn('測試 AI ／ 回放',labels)
+        self.app.set_pve_difficulty('expert')
         self.app.request_start_game();self.assertEqual(self.app.scene,'singleplayer')
+        self.assertEqual(self.app.pve_difficulty,'beginner')
         for role,name in [(0,'loose_1'),(1,'tight_0')]:
             with self.subTest(role=role):
-                self.app.start_pve(role)
+                self.app.start_pve(role,'medium')
                 mode=self.app.lab_mode
                 self.assertEqual(self.app.scene,'battle');self.assertEqual(mode.kind,'pve')
                 self.assertEqual(mode.profile['name'],name);self.assertEqual(mode.profile['role'],1-role)
@@ -235,6 +237,7 @@ class PvETests(unittest.TestCase):
 
     def test_beginner_both_roles_finish_replay_and_restart_at_same_difficulty(self):
         from snorebattle.ai.beginner import BeginnerPolicy
+        self.app.pve_use_custom_settings=True
         self.app.config.update(duration=12,seed=19)
         for card in self.app.catalog.values():
             if any(e['kind']=='duration' for e in card['effects']):card['copies']=0
@@ -261,18 +264,22 @@ class PvETests(unittest.TestCase):
             self.app.restart_match()
             self.assertEqual(self.app.lab_mode.difficulty,'beginner')
 
-    def test_difficulty_layout_selects_beginner_and_reserves_expert(self):
+    def test_difficulty_layout_opens_both_expert_roles(self):
         self.app.request_start_game()
         labels=[]
         with patch.object(self.app,'button',side_effect=lambda label,*args,**kwargs:labels.append((label,kwargs))):self.app.render()
-        self.assertEqual([label for label,_ in labels[:3]],['簡單','中等','困難 · 尚未開放'])
-        self.assertFalse(labels[2][1]['enabled'])
+        self.assertEqual([label for label,_ in labels[:3]],['簡單','中等','困難'])
+        self.assertTrue(labels[2][1].get('enabled',True))
         self.app.set_pve_difficulty('beginner');self.assertEqual(self.app.pve_difficulty,'beginner')
-        self.app.set_pve_difficulty('expert');self.assertEqual(self.app.pve_difficulty,'beginner')
-        self.app.request_pve(1);self.assertEqual(self.app.lab_mode.difficulty,'beginner')
-        self.app.start_pve(0,'expert')
-        self.assertIsNone(self.app.lab_mode);self.assertEqual(self.app.scene,'singleplayer')
-        self.assertIn('尚未開放',self.app.message)
+        self.app.set_pve_difficulty('expert');self.assertEqual(self.app.pve_difficulty,'expert')
+        labels=[]
+        with patch.object(self.app,'button',side_effect=lambda label,*args,**kwargs:labels.append((label,kwargs))):self.app.render()
+        disabled=[label for label,options in labels if options.get('enabled') is False]
+        self.assertEqual(disabled,[])
+        from tests.test_background_ai import FakeBackground
+        with patch('snorebattle.pve_search.BackgroundAgent',FakeBackground):self.app.request_pve(1)
+        self.assertEqual(self.app.scene,'battle')
+        self.assertEqual(self.app.lab_mode.profile['role'],0)
 
     def test_beginner_is_deterministic_and_does_not_change_observation(self):
         from snorebattle.ai.beginner import BeginnerPolicy

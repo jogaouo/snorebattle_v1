@@ -6,6 +6,7 @@ from pathlib import Path
 from .policy import Policy,load_profile
 from .environment import observe as medium_observe
 from snorebattle.scoring import slap_points
+from .tactics import validate_tactics,choose_tactical
 
 BOUNDS=dict(risk=(.5,5),next=(.5,5),potential=(0,3),economy=(0,3),growth=(0,5),
             burst_height=(35,120),reserve=(0,4),lock=(0,2),exchange=(0,2),
@@ -33,6 +34,7 @@ def load_expert(path):
         if isinstance(v,bool) or not isinstance(v,(float,int)) or not math.isfinite(v) or not lo<=v<=hi:
             raise ValueError('基礎策略參數錯誤：'+k)
     d['weights']=merged
+    if 'tactics' in d:d['tactics']=validate_tactics(d['tactics'])
     return d
 
 def observe(g):
@@ -46,6 +48,7 @@ def observe(g):
             return self.cache[c.definition]
     g=CachedPreview(g)
     o=medium_observe(g)
+    o.update(draw_count=len(g.draw_pile),discard_count=len(g.discard),own_hand_count=len(g.players[g.active].hand),own_turns=g.players[g.active].turns)
     o['plans']={}
     # 關燈時不額外提供真實高度、條件分支或出牌後波形。
     if o['blind'] or o['phase']!='cards':return o
@@ -64,8 +67,14 @@ def observe(g):
         opponent_x=g.x if hold else g.x+intervals[1-g.active]
         own_x=opponent_x+intervals[g.active]
         def value(x):return wave.value(x) if x<=min(end,duration)+1e-9 else None
+        # 只列出目前可見範圍內的自己回合；假設對手沒有再出牌。
+        own_landings=[];future_x=own_x
+        while future_x<=min(end,duration)+1e-9:
+            own_landings.append(dict(x=future_x,y=value(future_x)))
+            future_x+=sum(intervals)
         return dict(opponent=value(opponent_x),self=value(own_x),opponent_x=opponent_x,
-                    self_x=own_x,interval=intervals[g.active],duration=duration)
+                    self_x=own_x,interval=intervals[g.active],duration=duration,
+                    own_landings=own_landings)
     o['plans']['current']=make([],g.wave)
     for c in g.players[g.active].hand:
         if g.card_locked(g.active,c.uid) or c.definition in o['plans']:continue
@@ -76,6 +85,7 @@ class ExpertPolicy(Policy):
     def __init__(self,data,seed=0):
         super().__init__(dict(data,kind='peak'),seed)
         self.expert=dict(DEFAULTS);self.expert.update(data.get('expert',{}))
+        self.tactics=validate_tactics(data.get('tactics'))
         self.last_reason=''
 
     @staticmethod
@@ -87,6 +97,7 @@ class ExpertPolicy(Policy):
     def choose(self,o):
         if not o['legal']:raise ValueError('沒有合法操作')
         self.remember(o);w=self.expert
+        if self.tactics is not None:return choose_tactical(self,o)
         if o['phase']=='action':
             if ('score',None) in o['legal']:
                 self.last_reason='困難：先取得目前可得的分數';return ('score',None)

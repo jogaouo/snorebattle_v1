@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "difficulty": "expert",
+  "role": 1,
+  "model": "expert_slapper_5s.json",
+  "sha256": "8fdc3f00c090b874a784eb9a9b503c94d30c92a6181f5dd33b4543c555d60220",
+  "source_run": "search-improved5s-20261225-183120-718871",
+  "paired_evaluation": {
+    "games": 100,
+    "candidate_wins": 60,
+    "control_wins": 40,
+    "improvement": 0.2,
+    "paired_bootstrap_95": [
+      0.1,
+      0.31
+    ]
+  },
+  "note": "原配對評估針對v1搜尋；經濟策略v2另以純策略試打，不沿用舊勝率聲稱。",
+  "demo_strategy": "economy_v2",
+  "expert_future_bonus": 2
+}

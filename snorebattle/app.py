@@ -644,13 +644,21 @@ class App:
                     source=visible.move(-rect.x,-rect.y)
                     self.canvas.blit(rendered,visible.topleft,source)
 
+    def stop_computer(self):
+        mode=self.lab_mode
+        close=getattr(mode,'close',None)
+        if close:close()
+
     def request_online(self):
+        self.stop_computer()
         from .online import Online
         if self.online:self.online.close()
         self.tutorial=None;self.lab_mode=None;self.game=None
         self.online=Online(self);self.scene='online';self.log_open=False
 
     def request_start_game(self):
+        self.pve_difficulty='beginner'
+        self.stop_computer()
         self.tutorial=None;self.lab_mode=None;self.game=None
         self.set_scene('singleplayer')
 
@@ -659,12 +667,15 @@ class App:
 
     def start_pve(self,human_role,difficulty=None):
         from .pve import start_pve
+        self.stop_computer()
         self.tutorial=None;self.lab_mode=None;self.game=None
         self.scene='singleplayer'
         try:start_pve(self,human_role,difficulty or self.pve_difficulty)
-        except (OSError,ValueError,KeyError) as error:self.notify('無法開始單人模式：'+str(error))
+        except (OSError,ValueError,KeyError) as error:
+            self.scene='singleplayer';self.game=None;self.notify('無法開始單人模式：'+str(error))
 
     def start_tutorial(self):
+        self.stop_computer()
         from .tutorial import Tutorial
         try:self.tutorial=Tutorial(self)
         except (OSError,ValueError,KeyError) as error:self.notify('無法載入教學：'+str(error))
@@ -754,7 +765,7 @@ class App:
         self.buttons.clear()
 
     def set_pve_difficulty(self,difficulty):
-        if difficulty in ('beginner','medium'):self.pve_difficulty=difficulty
+        if difficulty in ('beginner','medium','expert'):self.pve_difficulty=difficulty
 
     def toggle_pve_settings(self):
         self.pve_use_custom_settings=not self.pve_use_custom_settings
@@ -765,15 +776,15 @@ class App:
         self.page_heading('單人模式',65,43,38)
         self.text('選擇難度',68,115,23,GOLD)
         for i,(key,label) in enumerate(DIFFICULTIES.items()):
-            self.button(label if key!='expert' else '困難 · 尚未開放',(105+i*390,155,280,56),
-                        lambda k=key:self.set_pve_difficulty(k),enabled=key!='expert',accent=self.pve_difficulty==key)
+            self.button(label,(105+i*390,155,280,56),
+                        lambda k=key:self.set_pve_difficulty(k),accent=self.pve_difficulty==key)
         beginner=self.pve_difficulty=='beginner'
         options=[(0,'我當打呼者','電腦：打巴掌者｜'+level,
                   '在得分區域累積分數，透過出牌安排未來落點。',
-                  '對手會在一般高點出手，不刻意等待極高分。' if beginner else '對手會累積波型，等待高點出手。'),
+                 '對手會在一般高點出手，不刻意等待極高分。' if beginner else '對手會先濾牌養成，再尋找高分出手機會。' if self.pve_difficulty=='expert' else '對手會累積波型，等待高點出手。'),
                  (1,'我當打巴掌者','電腦：打呼者｜'+level,
                   '透過出牌創造高點，把握有限的巴掌機會。',
-                  '對手以簡單出牌為主，較少連續壓制。' if beginner else '對手會控制危險波型，壓縮出手機會。')]
+                  '對手以簡單出牌為主，較少連續壓制。' if beginner else '對手會濾牌累積收入，依比分調整剩餘時間。' if self.pve_difficulty=='expert' else '對手會控制危險波型，壓縮出手機會。')]
         for role,title,opponent,description,strategy in options:
             x=65+role*590
             self.draw_frame((x,255,555,370))
@@ -781,7 +792,8 @@ class App:
             self.text(opponent,x+25,340,21,GOLD)
             self.wrap(description,x+25,390,505,21)
             self.wrap(strategy,x+25,450,505,18,MUTED)
-            self.button('開始單人對戰',(x+117,540,321,55),lambda r=role:self.request_pve(r),accent=True)
+            available=True
+            self.button('開始單人對戰' if available else '尚未開放',(x+117,540,321,55),lambda r=role:self.request_pve(r),accent=available,enabled=available)
         self.button('返回主選單',(65,740,240,48),lambda:self.set_scene('menu'))
         setup='自訂牌組' if self.pve_use_custom_settings else '標準牌組'
         note='解鎖擊敗電腦的成就需使用標準牌組。'
@@ -793,6 +805,7 @@ class App:
         self.tutorial.draw_intro()
 
     def start_game(self):
+        self.stop_computer()
         self.tutorial=None
         self.lab_mode=None
         self.camera_duration=650
@@ -1181,6 +1194,7 @@ class App:
             self.tutorial=None;self.game=None
         if self.scene=='battle' and self.lab_mode and self.lab_mode.kind in ('bot','pve') and scene!='battle':
             self.lab_mode.save()
+            self.stop_computer()
         self.scene=scene
         if scene in ('settings','setup'):self.settings_scroll=0
 
@@ -1345,9 +1359,9 @@ class App:
         progress=Achievements(self.root/'saves/achievements.json').unlocked
         for i,(key,(name,description)) in enumerate(DEFINITIONS.items()):
             x=65+(i%2)*590
-            y=151+(i//2)*141
+            y=151+(i//2)*120
             earned=key in progress
-            self.draw_frame((x,y,555,122),(31,42,62) if earned else PANEL)
+            self.draw_frame((x,y,555,110),(31,42,62) if earned else PANEL)
             self.text(name,x+22,y+15,24,GOLD if earned else TEXT)
             status='已解鎖' if earned else '未解鎖'
             status_width=self.assets.font(17,bold=True).size(self.tr(status))[0]
@@ -2183,7 +2197,7 @@ class App:
         animating=self.card_anim is not None or self.slap_anim is not None
         # 動畫播完前，教學劇本與電腦先不行動。
         if self.tutorial and self.scene=='battle' and not animating:self.tutorial.tick()
-        if self.scene=='battle' and self.lab_mode and not animating: self.lab_mode.tick()
+        if self.scene=='battle' and self.lab_mode and (not animating or getattr(self.lab_mode,'background',None) is not None): self.lab_mode.tick()
         wave_y=self.game.y if self.scene=='battle' and self.game and self.blackout_scope() is None else None
         self.assets.music.set_wave(wave_y)
         self.buttons=[]
@@ -2296,20 +2310,23 @@ class App:
                     break
 
     def run(self,smoke_frames=None,screenshot=None):
-        frames=0
-        self.render()
-        while self.running:
-            for event in pygame.event.get(): self.handle(event)
+        try:
+            frames=0
             self.render()
-            self.clock.tick(60)
-            frames+=1
-            if smoke_frames and frames>=smoke_frames: break
-        if screenshot:
-            Path(screenshot).parent.mkdir(parents=True,exist_ok=True)
-            pygame.image.save(self.canvas,str(screenshot))
-        if self.online:self.online.close()
-        self.assets.music.stop()
-        pygame.quit()
+            while self.running:
+                for event in pygame.event.get(): self.handle(event)
+                self.render()
+                self.clock.tick(60)
+                frames+=1
+                if smoke_frames and frames>=smoke_frames: break
+            if screenshot:
+                Path(screenshot).parent.mkdir(parents=True,exist_ok=True)
+                pygame.image.save(self.canvas,str(screenshot))
+        finally:
+            self.stop_computer()
+            if self.online:self.online.close()
+            self.assets.music.stop()
+            pygame.quit()
 
 
 
