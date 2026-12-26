@@ -1910,7 +1910,7 @@ class App:
                       'glitch_2':'（再睡一下）','glitch_3':'（ㄚㄚ喔喔）',
                       'opening_angry':'(#｀皿´)'}
             size=17 if expression.startswith('glitch_') else 21
-            face=self.assets.font(size,bold=True).render(fallback[expression],True,(49,32,43))
+            face=self.assets.font(size,bold=True).render(self.tr(fallback[expression]),True,(49,32,43))
             if expression in ('surprised','cards'):
                 face=pygame.transform.flip(face,True,False)
         return face

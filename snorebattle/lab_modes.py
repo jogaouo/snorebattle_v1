@@ -183,7 +183,9 @@ class ReplayMode:
         reason=item.get('decision','')
         detail=(label+' ｜ '+reason) if label and reason else label or reason
         if detail:
-            a.text(detail[:78],45,523,13,(247,204,113) if self.upcoming_label else (151,169,194))
+            color=(247,204,113) if self.upcoming_label else (151,169,194)
+            rendered=a.fitted_text(detail,13,1185,color,minimum=11)
+            a.canvas.blit(rendered,(45,523))
 
 def start_bot(app,path,human_role=0):
     mode=BotMode(app,path,human_role);app.lab_mode=mode;app.camera_duration=650

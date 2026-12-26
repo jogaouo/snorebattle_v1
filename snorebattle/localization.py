@@ -30,12 +30,24 @@ FRAGMENTS=(
 )
 
 
+EMBEDDED_PATTERNS=(
+    (r'5秒配對搜尋：(\d+)次／(\d+)輪，',r'5s paired search: \1 simulations / \2 rounds, '),
+    (r'公開資訊搜尋：(\d+)次，完整結束(\d+)次／截斷估計(\d+)次',r'Public-information search: \1 simulations, \2 terminal / \3 cutoff evaluations'),
+    (r'([+\-]?\d[\d,.]*)\s*分',r'\1 pts'),
+    (r'(\d+)\s*張',r'\1 cards'),
+    (r'(\d+(?:\.\d+)?) 秒',r'\1s'),
+)
+
+
 class Translator:
     def __init__(self,root):
         try:
             self.english=json.loads((root/'data/en.json').read_text(encoding='utf-8'))
         except FileNotFoundError:
             self.english={}
+        # Translate known phrases inside composed labels without changing IDs or stored text.
+        keys=sorted((k for k in self.english if re.search(r'[\u3400-\u9fff]',k)),key=len,reverse=True)
+        self.phrases=keys
 
     def english_text(self,text):
         if text in self.english:return self.english[text]
@@ -44,6 +56,10 @@ class Translator:
             if re.fullmatch(pattern,text):
                 text=re.sub(pattern,replacement,text)
                 break
-        for phrase in sorted(FRAGMENTS,key=len,reverse=True):
-            if phrase in self.english:text=text.replace(phrase,self.english[phrase])
-        return text
+        for pattern,replacement in EMBEDDED_PATTERNS:
+            text=re.sub(pattern,replacement,text)
+        # Long phrases must win globally: a leading-space score label such as
+        # ' 打呼' must not consume the start of the longer role name '打呼者'.
+        for phrase in self.phrases:
+            text=text.replace(phrase,self.english[phrase])
+        return text.translate(str.maketrans({'，':', ','；':'; ','：':': ','｜':' | '}))
